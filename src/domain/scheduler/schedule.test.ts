@@ -1,69 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { Match, TournamentConfig } from '../model';
+import type { Match } from '../model';
 import { diffMinutes } from '../time';
 import { analyzeFeasibility } from './feasibility';
 import { computePairings, evaluatePairings } from './pairing';
-import { generateSchedule, scheduleInputKey, type SchedulerInput, type SchedulerTeam } from './schedule';
-
-const config: TournamentConfig = {
-  rounds: 5,
-  gameDurationMin: 10,
-  breakMin: 3,
-  start: '2026-11-21T10:30',
-  seed: 1,
-};
-
-/** Erzeugt Teams aus einer Liste von Vereinsgrößen, z. B. [2, 1, 1] ⇒ A I, A II, B, C. */
-function teamsFor(clubSizes: number[]): SchedulerTeam[] {
-  return clubSizes.flatMap((size, c) =>
-    Array.from({ length: size }, (_, i) => ({ id: `c${c}t${i}`, clubId: `c${c}` })),
-  );
-}
-
-function input(clubSizes: number[], overrides: Partial<TournamentConfig> = {}, fields = 3): SchedulerInput {
-  return {
-    teams: teamsFor(clubSizes),
-    fieldIds: Array.from({ length: fields }, (_, i) => `f${i}`),
-    config: { ...config, ...overrides },
-  };
-}
+import { generateSchedule, scheduleInputKey } from './schedule';
+import { assertValid, input, teamsFor } from './testHelpers';
 
 function pairKey(m: Match) {
   return [m.homeTeamId, m.awayTeamId].sort().join('|');
-}
-
-/** Strukturelle Invarianten, die jeder Spielplan erfüllen muss. */
-function assertValid(result: ReturnType<typeof generateSchedule>, inp: SchedulerInput) {
-  const teamIds = new Set(inp.teams.map((t) => t.id));
-  const bySlot = new Map<number, Match[]>();
-  for (const m of result.matches) {
-    expect(teamIds.has(m.homeTeamId)).toBe(true);
-    expect(teamIds.has(m.awayTeamId)).toBe(true);
-    expect(m.homeTeamId).not.toBe(m.awayTeamId);
-    expect(inp.fieldIds).toContain(m.fieldId);
-    bySlot.set(m.slot, [...(bySlot.get(m.slot) ?? []), m]);
-  }
-  for (const games of bySlot.values()) {
-    // keine Feld-Doppelbelegung
-    const fields = games.map((g) => g.fieldId);
-    expect(new Set(fields).size).toBe(fields.length);
-    // kein Team gleichzeitig auf zwei Feldern
-    const players = games.flatMap((g) => [g.homeTeamId, g.awayTeamId]);
-    expect(new Set(players).size).toBe(players.length);
-    // alle Spiele eines Fensters starten gleichzeitig
-    expect(new Set(games.map((g) => g.start)).size).toBe(1);
-  }
-  // jedes Team spielt pro Runde höchstens einmal
-  for (let r = 1; r <= inp.config.rounds; r++) {
-    const players = result.matches.filter((m) => m.round === r).flatMap((m) => [m.homeTeamId, m.awayTeamId]);
-    expect(new Set(players).size).toBe(players.length);
-  }
-  // Reihenfolge pro Team: Runde n vor Runde n+1
-  for (const id of teamIds) {
-    const own = result.matches.filter((m) => m.homeTeamId === id || m.awayTeamId === id);
-    const rounds = own.map((m) => m.round);
-    expect(rounds).toEqual([...rounds].sort((a, b) => a - b));
-  }
 }
 
 describe('generateSchedule', () => {
@@ -240,6 +184,27 @@ describe('analyzeFeasibility', () => {
     const codes = analyzeFeasibility(teamsFor([1, 1, 1, 1, 1, 1, 1]), 5, 3).map((i) => i.code);
     expect(codes).toContain('oddTeams');
     expect(codes).toContain('unequalByes');
+  });
+
+  it('warnt, wenn die Spielfrei-Runden nicht für alle konfliktfreien Pläne reichen', () => {
+    // 3 + 3 + 1 bei 5 Runden: Jedes A- und B-Team hat nur 4 fremde Gegner und
+    // bräuchte eine Spielfrei-Runde – 6 benötigt, nur 5 vorhanden.
+    expect(analyzeFeasibility(teamsFor([3, 3, 1]), 5, 3)).toContainEqual({
+      severity: 'warning',
+      code: 'conflictsUnavoidableByes',
+      params: { rounds: 5, needed: 6 },
+    });
+    expect(analyzeFeasibility(teamsFor([3, 3, 1]), 4, 3).map((i) => i.code)).not.toContain('conflictsUnavoidableByes');
+  });
+
+  it('warnt, wenn ein kleiner Verein von den großen überbucht wird', () => {
+    // 3 + 3 + 2 bei 5 Runden: A und B müssen jeden fremden Gegner treffen, also
+    // bräuchte jedes C-Team 6 Spiele gegen A/B – es gibt aber nur 5 Runden.
+    expect(analyzeFeasibility(teamsFor([3, 3, 2]), 5, 3)).toContainEqual({
+      severity: 'warning',
+      code: 'clubOverbooked',
+      params: { clubId: 'c2', rounds: 5, demand: 6 },
+    });
   });
 
   it('meldet keine Probleme bei unkritischer Konstellation', () => {
