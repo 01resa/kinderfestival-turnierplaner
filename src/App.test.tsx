@@ -79,7 +79,35 @@ describe('App (Integration)', () => {
     expect(screen.getAllByText('Derby').length).toBeGreaterThan(0);
     expect(screen.getByText('Spielfeld-Übersicht')).toBeInTheDocument();
     const table = screen.getByRole('table');
-    expect(within(table).getAllByRole('row')).toHaveLength(11); // Kopf + 10 Spiele
+    // Je Runde eine Gruppe mit abgesetzter Kopfzeile und 2 Spielen; 4 Teams ⇒ niemand spielfrei
+    const rounds = within(table).getAllByRole('rowgroup').slice(1);
+    expect(rounds).toHaveLength(5);
+    rounds.forEach((group, i) => {
+      expect(within(group).getByRole('rowheader', { name: new RegExp(`^Runde ${i + 1}\\b`) })).toBeInTheDocument();
+      expect(within(group).getAllByRole('row')).toHaveLength(3);
+    });
+    expect(within(table).queryByText('Spielfrei:')).not.toBeInTheDocument();
+  });
+
+  it('zeigt spielfreie Teams in der Fußzeile der jeweiligen Runde', async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await addClub(user, 'FC Musterhausen');
+    await addClub(user, 'SV Beispielstadt');
+    await addClub(user, 'TSV Vorbild');
+    await user.click(screen.getByRole('tab', { name: /Spielplan erzeugen/ }));
+    await user.click(within(screen.getByRole('main')).getByRole('button', { name: 'Spielplan berechnen' }));
+    await screen.findByText(/Spielplan berechnet/);
+
+    const table = screen.getByRole('table');
+    const rounds = within(table).getAllByRole('rowgroup').slice(1);
+    expect(rounds).toHaveLength(5);
+    for (const group of rounds) {
+      // 3 Teams ⇒ pro Runde 1 Spiel und 1 Team spielfrei: Kopf + Spiel + Fußzeile
+      const rows = within(group).getAllByRole('row');
+      expect(rows).toHaveLength(3);
+      expect(rows[2]).toHaveTextContent(/^Spielfrei:\s*(FC Musterhausen|SV Beispielstadt|TSV Vorbild)$/);
+    }
   });
 
   it('macht das Löschen eines Teams rückgängig', async () => {
@@ -109,5 +137,30 @@ describe('App (Integration)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Neu berechnen' }));
     expect(useStore.getState().tournament.schedule?.matches).toHaveLength(4);
     expect(screen.queryByText(/Spielplan ist nicht mehr aktuell/)).not.toBeInTheDocument();
+  });
+
+  it('begrenzt Vereine (4), Teams pro Verein (5) und Spielrunden (6)', async () => {
+    const user = userEvent.setup();
+    renderApp();
+    for (const name of ['A', 'B', 'C', 'D']) await addClub(user, name);
+    expect(screen.getByText('Höchstens 4 Vereine pro Turnier.')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Verein hinzufügen' })[0]).toBeDisabled();
+    expect(screen.getByLabelText('Name des Vereins')).toBeDisabled();
+
+    const addTeam = screen.getByRole('button', { name: 'Weiteres Team für A melden' });
+    for (let i = 0; i < 4; i++) await user.click(addTeam);
+    expect(addTeam).toBeDisabled();
+    expect(screen.getByText('Höchstens 5 Teams pro Verein.')).toBeInTheDocument();
+
+    // Auch der Store setzt die Grenzen durch (z. B. bei programmatischem Aufruf).
+    act(() => {
+      useStore.getState().addClub('E');
+      useStore.getState().addTeam(useStore.getState().tournament.clubs[0]!.id);
+      useStore.getState().setConfig({ rounds: 12 });
+    });
+    const { clubs, teams, config } = useStore.getState().tournament;
+    expect(clubs).toHaveLength(4);
+    expect(teams.filter((x) => x.clubId === clubs[0]!.id)).toHaveLength(5);
+    expect(config.rounds).toBe(6);
   });
 });

@@ -23,6 +23,7 @@ import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import type { Club, Team } from '../../domain/model';
+import { LIMITS } from '../../domain/limits';
 import { CLUB_COLORS, teamDisplayName, teamsOfClub } from '../../domain/teams';
 import { t } from '../../i18n';
 import { useStore } from '../../state/store';
@@ -42,6 +43,7 @@ function useClubNameValidator(ownId?: string) {
 
 function AddClubForm() {
   const addClub = useStore((s) => s.addClub);
+  const full = useStore((s) => s.tournament.clubs.length >= LIMITS.maxClubs);
   const validate = useClubNameValidator();
   const [name, setName] = useState('');
   const [touched, setTouched] = useState(false);
@@ -49,6 +51,7 @@ function AddClubForm() {
   const error = touched || name !== '' ? validate(name) : null;
 
   const submit = () => {
+    if (full) return;
     setTouched(true);
     if (validate(name)) return;
     addClub(name);
@@ -72,11 +75,18 @@ function AddClubForm() {
         placeholder={t('clubs.newName.placeholder')}
         value={name}
         onChange={(e) => setName(e.target.value)}
-        error={!!error}
-        helperText={error ?? ' '}
+        error={!full && !!error}
+        helperText={full ? t('clubs.limitReached', { max: LIMITS.maxClubs }) : (error ?? ' ')}
+        disabled={full}
         autoComplete="off"
       />
-      <Button type="submit" variant="contained" startIcon={<AddIcon />} sx={{ flexShrink: 0, mt: { sm: 0.5 } }}>
+      <Button
+        type="submit"
+        variant="contained"
+        startIcon={<AddIcon />}
+        disabled={full}
+        sx={{ flexShrink: 0, mt: { sm: 0.5 } }}
+      >
         {t('clubs.add')}
       </Button>
     </Box>
@@ -222,10 +232,16 @@ function ClubCard(props: { club: Club; onRenameTeam: (team: Team) => void }) {
           size="small"
           startIcon={<AddIcon />}
           onClick={() => addTeam(club.id)}
+          disabled={clubTeams.length >= LIMITS.maxTeamsPerClub}
           aria-label={t('clubs.addTeamFor', { name: club.name })}
         >
           {t('clubs.addTeam')}
         </Button>
+        {clubTeams.length >= LIMITS.maxTeamsPerClub && (
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+            {t('teams.limitReached', { max: LIMITS.maxTeamsPerClub })}
+          </Typography>
+        )}
       </CardContent>
     </Card>
   );

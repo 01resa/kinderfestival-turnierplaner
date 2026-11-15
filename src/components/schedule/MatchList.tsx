@@ -1,7 +1,8 @@
-import { Fragment, forwardRef } from 'react';
+import { forwardRef } from 'react';
 import AutorenewIcon from '@mui/icons-material/Autorenew';
 import CheckCircleIcon from '@mui/icons-material/CheckCircleOutlined';
 import EventNoteIcon from '@mui/icons-material/EventNote';
+import EventBusyIcon from '@mui/icons-material/EventBusyOutlined';
 import RepeatIcon from '@mui/icons-material/Repeat';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 import SportsSoccerIcon from '@mui/icons-material/SportsSoccer';
@@ -22,6 +23,7 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+import type { Bye } from '../../domain/model';
 import { teamDisplayName } from '../../domain/teams';
 import { timeOf } from '../../domain/time';
 import { formatDateTime, t } from '../../i18n';
@@ -29,7 +31,7 @@ import { isScheduleStale } from '../../state/store';
 import { EmptyState, SectionTitle } from '../common';
 import { useGenerate } from '../settings/useGenerate';
 import { MatchFlags } from './MatchFlags';
-import { useScheduleView } from './useScheduleView';
+import { useScheduleView, type MatchView } from './useScheduleView';
 
 function ClubDot(props: { color?: string }) {
   return (
@@ -46,6 +48,133 @@ function ClubDot(props: { color?: string }) {
         flexShrink: 0,
       }}
     />
+  );
+}
+
+interface RoundGroup {
+  round: number;
+  games: MatchView[];
+  byeTeamIds: string[];
+}
+
+/** Gruppiert die (nach Zeitfenster sortierten) Spiele nach Spielrunde. */
+function groupByRound(matches: readonly MatchView[], byes: readonly Bye[]): RoundGroup[] {
+  const groups = new Map<number, RoundGroup>();
+  const group = (round: number) => {
+    let g = groups.get(round);
+    if (!g) groups.set(round, (g = { round, games: [], byeTeamIds: [] }));
+    return g;
+  };
+  for (const m of matches) group(m.round).games.push(m);
+  for (const b of byes) group(b.round).byeTeamIds.push(b.teamId);
+  return [...groups.values()].sort((a, b) => a.round - b.round);
+}
+
+/** Abgesetzte Kopfzeile einer Spielrunde mit Zeitraum. */
+function RoundHeader(props: { round: number; games: MatchView[] }) {
+  const from = props.games.reduce<string | null>((min, m) => (min === null || m.start < min ? m.start : min), null);
+  const to = props.games.reduce<string | null>((max, m) => (max === null || m.end > max ? m.end : max), null);
+  return (
+    <TableRow className="round-header">
+      <TableCell
+        component="th"
+        scope="rowgroup"
+        colSpan={3}
+        sx={{
+          px: 1.5,
+          py: 1,
+          bgcolor: 'surfaceContainerHigh',
+          borderTop: '2px solid',
+          borderTopColor: 'primary.main',
+          borderBottomColor: 'outlineVariant',
+          printColorAdjust: 'exact',
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
+          <Typography component="span" variant="subtitle2" sx={{ fontWeight: 700, color: 'primary.main' }}>
+            {t('schedule.roundN', { n: props.round })}
+          </Typography>
+          {from && to && (
+            <Typography component="span" variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+              {t('schedule.roundTime', { from: timeOf(from), to: timeOf(to) })}
+            </Typography>
+          )}
+        </Box>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+/** Abgesetzte Fußzeile einer Spielrunde: Teams mit spielfrei. */
+function RoundFooter(props: { teams: Array<{ id: string; name: string }>; highlightTeamId: string }) {
+  return (
+    <TableRow className="round-footer">
+      <TableCell
+        colSpan={3}
+        sx={{
+          px: 1.5,
+          py: 0.75,
+          bgcolor: 'surfaceContainer',
+          color: 'text.secondary',
+          borderBottom: '1px solid',
+          borderBottomColor: 'outlineVariant',
+          printColorAdjust: 'exact',
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+          <EventBusyIcon fontSize="small" aria-hidden />
+          <Typography component="span" variant="body2" sx={{ fontStyle: 'italic' }}>
+            {t('schedule.byeLabel')}
+          </Typography>
+          {props.teams.map((team, i) => (
+            <Typography
+              key={team.id}
+              component="span"
+              variant="body2"
+              sx={team.id === props.highlightTeamId ? { fontWeight: 700, color: 'text.primary' } : undefined}
+            >
+              {team.name}
+              {i < props.teams.length - 1 ? ',' : ''}
+            </Typography>
+          ))}
+        </Box>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+function MatchRow(props: { match: MatchView; firstOfSlot: boolean; lastOfSlot: boolean; active: boolean; highlighted: boolean }) {
+  const m = props.match;
+  return (
+    <TableRow
+      selected={props.highlighted}
+      sx={{
+        opacity: props.active ? 1 : 0.45,
+        '& td': { borderBottomStyle: props.lastOfSlot ? 'solid' : 'dashed', px: 1, verticalAlign: 'top' },
+        ...(m.derby || m.meeting > 1 ? { bgcolor: 'action.hover' } : {}),
+      }}
+    >
+      <TableCell sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: props.firstOfSlot ? 500 : 400 }}>
+        {props.firstOfSlot ? timeOf(m.start) : <Box component="span" sx={{ color: 'text.secondary' }}>{timeOf(m.start)}</Box>}
+      </TableCell>
+      <TableCell sx={{ overflowWrap: 'anywhere' }}>{m.fieldName}</TableCell>
+      <TableCell>
+        <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, gap: { md: 1 }, flexWrap: 'wrap' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0, overflowWrap: 'anywhere' }}>
+            <ClubDot color={m.homeClub?.color} />
+            {m.homeName}
+          </Box>
+          <Box component="span" sx={{ color: 'text.secondary', fontSize: '0.75rem', pl: { xs: 2.25, md: 0 } }}>
+            {t('schedule.vs')}
+          </Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0, overflowWrap: 'anywhere' }}>
+            <ClubDot color={m.awayClub?.color} />
+            {m.awayName}
+          </Box>
+        </Box>
+        <MatchFlags derby={m.derby} meeting={m.meeting} />
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -137,11 +266,8 @@ export const MatchList = forwardRef<HTMLDivElement, { highlightTeamId: string; o
     const { request } = useGenerate();
     const stale = isScheduleStale(tournament);
 
-    const bySlot = new Map<number, typeof matches>();
-    for (const m of matches) bySlot.set(m.slot, [...(bySlot.get(m.slot) ?? []), m]);
-    const byesByRound = new Map<number, string[]>();
-    for (const b of schedule?.byes ?? []) byesByRound.set(b.round, [...(byesByRound.get(b.round) ?? []), teamName(b.teamId)]);
-    const involves = (m: (typeof matches)[number]) =>
+    const rounds = groupByRound(matches, schedule?.byes ?? []);
+    const involves = (m: MatchView) =>
       !props.highlightTeamId || m.homeTeamId === props.highlightTeamId || m.awayTeamId === props.highlightTeamId;
 
     return (
@@ -183,73 +309,33 @@ export const MatchList = forwardRef<HTMLDivElement, { highlightTeamId: string; o
                 <TableHead>
                   <TableRow>
                     <TableCell sx={{ width: { xs: 52, sm: 72 }, px: 1 }}>{t('schedule.time')}</TableCell>
-                    <TableCell sx={{ width: { xs: 36, sm: 64 }, px: 1 }}>
-                      <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
-                        {t('schedule.round')}
-                      </Box>
-                      <Box component="abbr" title={t('schedule.round')} sx={{ display: { sm: 'none' }, textDecoration: 'none' }}>
-                        Rd.
-                      </Box>
-                    </TableCell>
                     <TableCell sx={{ width: { xs: 72, sm: 120 }, px: 1 }}>{t('schedule.field')}</TableCell>
                     <TableCell sx={{ px: 1 }}>{t('schedule.match')}</TableCell>
                   </TableRow>
                 </TableHead>
-                <TableBody>
-                  {[...bySlot.entries()].map(([slot, games]) => (
-                    <Fragment key={slot}>
-                      {games.map((m, i) => {
-                        const active = involves(m);
-                        return (
-                          <TableRow
-                            key={m.id}
-                            selected={!!props.highlightTeamId && active}
-                            sx={{
-                              opacity: active ? 1 : 0.45,
-                              '& td': { borderBottomStyle: i === games.length - 1 ? 'solid' : 'dashed', px: 1, verticalAlign: 'top' },
-                              ...(m.derby || m.meeting > 1 ? { bgcolor: 'action.hover' } : {}),
-                            }}
-                          >
-                            <TableCell sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: i === 0 ? 500 : 400 }}>
-                              {i === 0 ? timeOf(m.start) : <Box component="span" sx={{ color: 'text.secondary' }}>{timeOf(m.start)}</Box>}
-                            </TableCell>
-                            <TableCell>{m.round}</TableCell>
-                            <TableCell sx={{ overflowWrap: 'anywhere' }}>{m.fieldName}</TableCell>
-                            <TableCell>
-                              <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, gap: { md: 1 }, flexWrap: 'wrap' }}>
-                                <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0, overflowWrap: 'anywhere' }}>
-                                  <ClubDot color={m.homeClub?.color} />
-                                  {m.homeName}
-                                </Box>
-                                <Box component="span" sx={{ color: 'text.secondary', fontSize: '0.75rem', pl: { xs: 2.25, md: 0 } }}>
-                                  {t('schedule.vs')}
-                                </Box>
-                                <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0, overflowWrap: 'anywhere' }}>
-                                  <ClubDot color={m.awayClub?.color} />
-                                  {m.awayName}
-                                </Box>
-                              </Box>
-                              <MatchFlags derby={m.derby} meeting={m.meeting} />
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </Fragment>
-                  ))}
-                </TableBody>
+                {rounds.map(({ round, games, byeTeamIds }) => (
+                  <TableBody key={round} className="schedule-round" data-testid={`round-${round}`}>
+                    <RoundHeader round={round} games={games} />
+                    {games.map((m, i) => (
+                      <MatchRow
+                        key={m.id}
+                        match={m}
+                        firstOfSlot={i === 0 || games[i - 1]!.slot !== m.slot}
+                        lastOfSlot={i === games.length - 1 || games[i + 1]!.slot !== m.slot}
+                        active={involves(m)}
+                        highlighted={!!props.highlightTeamId && involves(m)}
+                      />
+                    ))}
+                    {byeTeamIds.length > 0 && (
+                      <RoundFooter
+                        teams={byeTeamIds.map((id) => ({ id, name: teamName(id) }))}
+                        highlightTeamId={props.highlightTeamId}
+                      />
+                    )}
+                  </TableBody>
+                ))}
               </Table>
 
-              {byesByRound.size > 0 && (
-                <Box component="ul" sx={{ mt: 2, mb: 0, pl: 2.5, color: 'text.secondary' }}>
-                  {[...byesByRound.entries()].map(([round, names]) => (
-                    <li key={round}>
-                      <Typography variant="body2">
-                        {t('schedule.roundN', { n: round })} – {t('schedule.bye', { teams: names.join(', ') })}
-                      </Typography>
-                    </li>
-                  ))}
-                </Box>
-              )}
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 2 }}>
                 {t('schedule.printedAt', { date: new Date(schedule.generatedAt).toLocaleString('de-DE') })}
               </Typography>

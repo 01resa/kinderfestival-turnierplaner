@@ -5,6 +5,7 @@
 import { create } from 'zustand';
 import { createRepository, lastTournamentId, type TournamentRepository } from '../data';
 import { createTournament, newField, newId } from '../domain/factory';
+import { LIMITS } from '../domain/limits';
 import type { Field, Tournament, TournamentConfig } from '../domain/model';
 import { generateSchedule, scheduleInputKey, type SchedulerInput } from '../domain/scheduler';
 import { nextClubColor, renumberClubTeams, teamDisplayName } from '../domain/teams';
@@ -131,6 +132,7 @@ export const useStore = create<AppState>()((set, get) => {
     setName: (name) => mutate((t) => ({ ...t, name })),
 
     addClub(name) {
+      if (get().tournament.clubs.length >= LIMITS.maxClubs) return '';
       const id = newId();
       mutate((t) => ({
         ...t,
@@ -154,11 +156,11 @@ export const useStore = create<AppState>()((set, get) => {
       );
     },
 
-    addTeam: (clubId) =>
-      mutate((t) => {
-        const order = t.teams.filter((x) => x.clubId === clubId).length;
-        return { ...t, teams: [...t.teams, { id: newId(), clubId, order }] };
-      }),
+    addTeam(clubId) {
+      const order = get().tournament.teams.filter((x) => x.clubId === clubId).length;
+      if (order >= LIMITS.maxTeamsPerClub) return;
+      mutate((t) => ({ ...t, teams: [...t.teams, { id: newId(), clubId, order }] }));
+    },
 
     renameTeam: (id, customName) =>
       mutate((t) => ({
@@ -180,7 +182,12 @@ export const useStore = create<AppState>()((set, get) => {
       );
     },
 
-    setConfig: (patch) => mutate((t) => ({ ...t, config: { ...t.config, ...patch } })),
+    setConfig: (patch) =>
+      mutate((t) => {
+        const config = { ...t.config, ...patch };
+        if (patch.rounds !== undefined) config.rounds = Math.min(Math.max(1, patch.rounds), LIMITS.maxRounds);
+        return { ...t, config };
+      }),
 
     setFieldCount(count) {
       const current = get().tournament.fields.length;

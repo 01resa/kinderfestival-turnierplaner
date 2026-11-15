@@ -54,4 +54,15 @@ body {
   .MuiTableRow-root {
     break-inside: avoid;
   }
+
+  /* Rundenkopf nicht allein am Seitenende; Schattierung mitdrucken */
+  .round-header {
+    break-after: avoid;
+  }
+
+  .round-header > *,
+  .round-footer > * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }
