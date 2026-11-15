@@ -9,6 +9,7 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import { LIMITS } from '../../domain/limits';
 import { fieldTypeSchema, type FieldType } from '../../domain/model';
 import { t } from '../../i18n';
 import { useStore } from '../../state/store';
@@ -84,7 +85,7 @@ export function TournamentSettingsStep() {
           label={t('config.rounds')}
           value={config.rounds}
           min={1}
-          max={30}
+          max={LIMITS.maxRounds}
           helperText={t('config.rounds.help')}
           onCommit={(rounds) => setConfig({ rounds })}
         />

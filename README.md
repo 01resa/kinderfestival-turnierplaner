@@ -14,10 +14,13 @@ Offline-Fähigkeit am Sportplatz.
 - **Konfiguration mit Defaults** – 5 Runden, 10 Min. Spieldauer, 3 Min. Pause, Beginn
   nächster Samstag 10:30 Uhr, 3 Spielfelder; Felder frei benennbar mit Typ
   (Jugendtore, Minitore, Andere) und Hinweis.
+- **Grenzen** – höchstens 4 Vereine, 5 Teams pro Verein und 6 Spielrunden
+  ([`src/domain/limits.ts`](src/domain/limits.ts)); genau dieser Bereich ist vollständig getestet.
 - **Spielplan-Algorithmus** – siehe unten; Derbys und Wiederholungen werden vermieden
   und, wo unvermeidbar, deutlich markiert und zusammengefasst.
 - **Drei Zonen auf einer Seite** – oben Einstellungen (Akkordeon mit geführtem
-  3-Schritte-Flow), Mitte Spielkombinationen (Runde, Uhrzeit, Feld, Teams, Markierungen),
+  3-Schritte-Flow), Mitte Spielkombinationen (nach Runden gruppiert mit abgesetzter
+  Kopfzeile je Runde und Fußzeile für spielfreie Teams; Uhrzeit, Feld, Teams, Markierungen),
   unten grafische Spielfeld-Übersicht (Bahnen pro Feld, Zeitachse, Vereinsfarben, Zoom,
   Hoch-/Querformat, „Jetzt“-Linie). Ab Desktop-Breite stehen Liste und Grafik nebeneinander.
 - **Teams hervorheben** – ein Team auswählen, alle anderen Spiele werden abgeblendet
@@ -44,15 +47,34 @@ Modul: [`src/domain/scheduler`](src/domain/scheduler) – reine Funktion
    - *Kreisverfahren* (Round-Robin) mit per Hill-Climbing optimierter Startaufstellung –
      garantiert keine Wiederholung, solange Runden ≤ Teams − 1.
    - *Gierige Paarung* mit lokaler Verbesserung (Partnertausch zwischen Paaren) über
-     mehrere Zufallsläufe – flexibler bei vielen Teams eines Vereins.
+     mehrere Zufallsläufe – flexibler bei vielen Teams eines Vereins. Spielfrei geht
+     bevorzugt an Teams des größten Vereins (senkt den Derby-Druck).
+
+   **Vereins-Balance** (nachrangiges Kriterium): Jedes Team soll möglichst gleich oft gegen
+   jeden fremden Verein spielen – auch bei sehr unterschiedlichen Teamzahlen. Beispiel
+   4 + 4 + 1 Teams: Das Einzelteam spielt gleich oft (±1) gegen beide großen Vereine.
+   Gemessen wird je Team die Abweichung von der Gleichverteilung (Quadratsumme), jeder Verein
+   zählt gleich viel. Die Balance entscheidet nur zwischen Plänen mit gleich vielen Derbys,
+   Wiederholungen und Folgebegegnungen – sie erkauft nie ein zusätzliches Derby.
+   Abschließend optimiert eine **globale Nachoptimierung** (Partner- und Spielfrei-Tausch
+   innerhalb einer Runde, bewertet über den ganzen Plan) das beste Ergebnis.
+   Ein zweiter Suchlauf ohne Balance stellt sicher, dass Derbys/Wiederholungen nie
+   schlechter ausfallen als ohne dieses Kriterium.
 3. **Zeitfenster:** Jedes Spiel kommt in das früheste Fenster, in dem beide Teams frei sind und
    ein Feld verfügbar ist. Freie Felder werden für Spiele der nächsten Runde genutzt
    (kompakter Plan). Keine Überschneidung pro Team und pro Feld.
 4. **Felder:** Teams wechseln möglichst zwischen den Feldern (und damit Feldarten).
 5. **Uhrzeiten:** Fenster *n* beginnt um `Start + n · (Spieldauer + Pause)`.
 6. **Vorab-Analyse** (`analyzeFeasibility`) meldet unvermeidbare Konflikte, z. B.
-   „Zu wenige Teams für 5 Runden ohne Doppelbegegnungen“ oder „Verein X stellt mehr als die
-   Hälfte der Teams“.
+   „Zu wenige Teams für 5 Runden ohne Doppelbegegnungen“, „Verein X stellt mehr als die
+   Hälfte der Teams“, zu wenige Spielfrei-Runden bei ungerader Teamzahl oder ein kleiner
+   Verein, der von den großen überbucht wird.
+
+**Getesteter Konfigurationsraum** ([`configurations.test.ts`](src/domain/scheduler/configurations.test.ts)):
+alle Kombinationen aus 1–4 Vereinen mit je 1–5 Teams und 1–6 Runden (124 Vereinskombinationen,
+mehrere Seeds). Geprüft werden gültige Pläne (keine Doppelbelegung, faire Spielfrei-Verteilung),
+dass die Vorab-Analyse **genau dann** warnt, wenn Derbys oder Wiederholungen im Plan auftreten,
+und die Vereins-Balance von Einzelteams.
 
 „Andere Variante“ würfelt mit neuem Seed eine alternative Verteilung bei gleichen Einstellungen.
 
