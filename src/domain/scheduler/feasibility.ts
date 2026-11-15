@@ -17,6 +17,8 @@ export type FeasibilityIssue =
       params: { clubId: string; rounds: number; maxRounds: number };
     }
   | { severity: 'warning'; code: 'derbiesEveryRound'; params: { clubId: string; perRound: number } }
+  | { severity: 'warning'; code: 'conflictsUnavoidableByes'; params: { rounds: number; needed: number } }
+  | { severity: 'warning'; code: 'clubOverbooked'; params: { clubId: string; rounds: number; demand: number } }
   | { severity: 'info'; code: 'unequalByes'; params: { rounds: number; teams: number } }
   | { severity: 'info'; code: 'idleFields'; params: { fields: number; parallel: number } };
 
@@ -47,19 +49,44 @@ export function analyzeFeasibility(
   const clubSizes = new Map<string, number>();
   for (const t of teams) clubSizes.set(t.clubId, (clubSizes.get(t.clubId) ?? 0) + 1);
 
+  let conflictReported = rounds > maxRoundsNoRepeat;
+  // Bei ungerader Teamzahl braucht jedes Team, das mehr Runden als fremde
+  // Gegner hat, eine Spielfrei-Runde – insgesamt gibt es aber nur eine pro Runde.
+  let byesNeeded = 0;
   for (const [clubId, size] of clubSizes) {
     // Gegner außerhalb des eigenen Vereins – mehr Runden erzwingen Derby oder Wiederholung.
     const foreign = n - size;
     const maxRounds = n % 2 === 0 ? foreign : foreign + 1;
     if (size > 1 && rounds > maxRounds && maxRounds < maxRoundsNoRepeat) {
       issues.push({ severity: 'warning', code: 'conflictsUnavoidableForClub', params: { clubId, rounds, maxRounds } });
+      conflictReported = true;
     }
+    if (n % 2 === 1) byesNeeded += size * Math.max(0, rounds - foreign);
     // Stellt ein Verein mehr als die Hälfte der spielenden Teams, gibt es in jeder Runde Derbys.
     // Bei ungerader Teamzahl kann das Spielfrei an ein Team dieses Vereins gehen.
     const clubPlaying = n % 2 === 1 ? size - 1 : size;
     const perRound = Math.ceil((clubPlaying - (playing - clubPlaying)) / 2);
     if (perRound > 0) {
       issues.push({ severity: 'warning', code: 'derbiesEveryRound', params: { clubId, perRound } });
+    }
+  }
+
+  if (!conflictReported && byesNeeded > rounds) {
+    issues.push({ severity: 'warning', code: 'conflictsUnavoidableByes', params: { rounds, needed: byesNeeded } });
+    conflictReported = true;
+  }
+
+  // Gerade Teamzahl: Hat ein Verein genau so viele fremde Gegner wie Runden,
+  // muss jedes seiner Teams jeden fremden Gegner genau einmal treffen. Fordern
+  // mehrere solche Vereine zusammen mehr Spiele von einem Team eines anderen
+  // Vereins, als es Runden gibt, sind Derbys oder Wiederholungen unvermeidbar.
+  if (!conflictReported && n % 2 === 0) {
+    const tight = [...clubSizes].filter(([, size]) => size > 1 && n - size === rounds);
+    for (const [clubId] of clubSizes) {
+      const demand = tight.filter(([c]) => c !== clubId).reduce((sum, [, size]) => sum + size, 0);
+      if (demand > rounds) {
+        issues.push({ severity: 'warning', code: 'clubOverbooked', params: { clubId, rounds, demand } });
+      }
     }
   }
 
