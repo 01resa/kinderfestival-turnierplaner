@@ -1,0 +1,25 @@
+# Start:  docker compose up -d --build
+# Aufruf: http://localhost:${APP_PORT:-8080}
+name: kinderfestival-turnierplaner
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: kinderfestival-turnierplaner:latest
+    container_name: kinderfestival-turnierplaner
+    ports:
+      # APP_PORT: Port auf dem Host (Standard 8080)
+      - "${APP_PORT:-8080}:8080"
+    environment:
+      # Port, auf dem nginx im Container lauscht – nur ändern, wenn auch das Mapping angepasst wird
+      NGINX_PORT: "8080"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+      - /etc/nginx/conf.d
+    security_opt:
+      - no-new-privileges:true
