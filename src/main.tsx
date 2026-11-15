@@ -7,6 +7,7 @@ import '@fontsource/roboto/latin-500.css';
 import '@fontsource/roboto/latin-700.css';
 import './index.css';
 import { App } from './App';
+import { InstallButton, ServiceWorkerNotices } from './pwa/PwaControls';
 import { startPersistence, useStore } from './state/store';
 import { theme } from './theme';
 
@@ -17,7 +18,8 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ThemeProvider theme={theme} defaultMode="system">
       <CssBaseline enableColorScheme />
-      <App />
+      <App headerActions={<InstallButton />} />
+      <ServiceWorkerNotices />
     </ThemeProvider>
   </StrictMode>,
 );
