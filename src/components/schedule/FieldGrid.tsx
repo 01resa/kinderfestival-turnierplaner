@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import RepeatIcon from '@mui/icons-material/Repeat';
 import StayCurrentLandscapeIcon from '@mui/icons-material/StayCurrentLandscape';
 import StayCurrentPortraitIcon from '@mui/icons-material/StayCurrentPortrait';
@@ -215,16 +215,24 @@ export function FieldGrid(props: { highlightTeamId: string }) {
     }
   }, [prefs]);
 
+  // Grundlage für den Mindestzoom: Breite des längsten Teamnamens und das kürzeste
+  // tatsächlich geplante Spiel. Nicht die eingestellte Spieldauer – ein veralteter Plan
+  // kann noch kürzere Spiele enthalten. Gemerkt, weil `useNow` minütlich neu rendert.
+  const sizing = useMemo(() => {
+    const names = [...new Set(matches.flatMap((m) => [m.homeName, m.awayName]))];
+    const blockWidth = blockMinWidth(names, { withMarker: marker === 'logo', measure: measureBlockText });
+    const durations = matches.map((m) => diffMinutes(m.start, m.end)).filter((d) => d > 0);
+    const shortestGame = durations.length > 0 ? Math.min(...durations) : 1;
+    return { blockWidth, shortestGame };
+  }, [matches, marker]);
+
   if (!schedule || matches.length === 0) return null;
 
   const { orientation } = prefs;
   const vertical = orientation === 'vertical';
   // Nur so weit verkleinern, dass jeder Block alle vier Zeilen und den längsten Teamnamen ganz zeigt.
-  const names = [...new Set(matches.flatMap((m) => [m.homeName, m.awayName]))];
-  const blockWidth = blockMinWidth(names, { withMarker: marker === 'logo', measure: measureBlockText });
-  const levels = zoomLevels(
-    minPxPerMinute({ orientation, gameDurationMin: tournament.config.gameDurationMin, blockWidthPx: blockWidth }),
-  );
+  const { blockWidth, shortestGame } = sizing;
+  const levels = zoomLevels(minPxPerMinute({ orientation, gameDurationMin: shortestGame, blockWidthPx: blockWidth }));
   const laneWidth = laneMinWidth(blockWidth);
   const zoom = clampZoom(prefs.zoom, levels);
   const ppm = levels[zoom]!;
