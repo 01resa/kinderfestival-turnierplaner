@@ -1,13 +1,21 @@
 import 'fake-indexeddb/auto';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from '@mui/material/styles';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { InMemoryTournamentRepository } from './data';
 import { createTournament } from './domain/factory';
 import { setRepository, useStore } from './state/store';
 import { theme } from './theme';
+
+const LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+// jsdom hat kein Canvas: Die Bildverarbeitung wird ersetzt, der Rest bleibt echt.
+vi.mock('./components/logo', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./components/logo')>()),
+  processLogo: vi.fn(async () => ({ dataUrl: LOGO, color: '#FFD700' })),
+}));
 
 beforeAll(() => {
   // jsdom kennt matchMedia nicht (MUI useMediaQuery / Farbschema)
@@ -162,5 +170,86 @@ describe('App (Integration)', () => {
     expect(clubs).toHaveLength(4);
     expect(teams.filter((x) => x.clubId === clubs[0]!.id)).toHaveLength(5);
     expect(config.rounds).toBe(6);
+  });
+
+  it('setzt eine eigene Vereinsfarbe per Farbcode und meldet ungültige Codes', async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await addClub(user, 'FC Musterhausen');
+    await user.click(screen.getByRole('button', { name: 'Vereinsfarbe für FC Musterhausen' }));
+    const menu = await screen.findByRole('menu', { name: 'Farbpalette' });
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(24);
+
+    const code = within(screen.getByRole('presentation')).getByLabelText('Farbcode');
+    await user.clear(code);
+    await user.type(code, 'xyz');
+    expect(screen.getByText('Bitte einen Farbcode wie #FFD700 eingeben.')).toBeInTheDocument();
+    await user.clear(code);
+    await user.type(code, '#ffd700{Enter}');
+    expect(useStore.getState().tournament.clubs[0]!.color).toBe('#FFD700');
+  });
+
+  it('übernimmt ein eingefügtes Logo samt Hauptfarbe und zeigt es im Logo-Modus', async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await addClub(user, 'FC Musterhausen');
+    await addClub(user, 'SV Beispielstadt');
+    await user.click(screen.getByRole('button', { name: 'Logo für FC Musterhausen' }));
+    const dialog = await screen.findByRole('dialog', { name: /Vereinslogo/ });
+    const file = new File(['x'], 'logo.png', { type: 'image/png' });
+    fireEvent.paste(within(dialog).getByRole('group', { name: 'Bild hier einfügen (Strg+V)' }), {
+      clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => file }], files: [file] },
+    });
+    expect(await screen.findByText('Logo für FC Musterhausen übernommen.')).toBeInTheDocument();
+    expect(useStore.getState().tournament.clubs[0]).toMatchObject({ logo: LOGO, color: '#FFD700' });
+    expect(within(dialog).getByRole('img', { name: 'Logo für FC Musterhausen' })).toHaveAttribute('src', LOGO);
+    await user.click(within(dialog).getByRole('button', { name: 'Fertig' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Spielplan berechnen' }));
+    await screen.findByText(/Spielplan berechnet/);
+
+    // Farbmodus: nur Farbpunkte; der Plan bleibt aktuell.
+    expect(screen.queryByText(/Spielplan ist nicht mehr aktuell/)).not.toBeInTheDocument();
+    const table = screen.getByRole('table');
+    expect(table.querySelectorAll('.club-logo')).toHaveLength(0);
+
+    await user.click(screen.getAllByRole('button', { name: 'Logo' })[0]!);
+    expect(useStore.getState().tournament.display).toEqual({ clubMarker: 'logo' });
+    for (const button of screen.getAllByRole('button', { name: 'Logo' })) {
+      expect(button).toHaveAttribute('aria-pressed', 'true');
+    }
+    // Tabelle: Logo bei FC Musterhausen, Farbpunkt als Rückfall bei SV Beispielstadt.
+    for (const cell of [...within(table).getAllByTestId('match-home'), ...within(table).getAllByTestId('match-away')]) {
+      const hasLogo = cell.textContent === 'FC Musterhausen';
+      expect(cell.querySelector('img.club-logo')?.getAttribute('src') ?? null).toBe(hasLogo ? LOGO : null);
+      expect(!!cell.querySelector('.club-dot')).toBe(!hasLogo);
+    }
+    // Feldübersicht: geteilter Rahmen + Logo vor dem Teamnamen.
+    const blocks = document.querySelectorAll('.match-block');
+    expect(blocks.length).toBe(useStore.getState().tournament.schedule!.matches.length);
+    blocks.forEach((block) => expect(block).toHaveAttribute('data-marker', 'logo'));
+    expect(document.querySelectorAll('.match-block .club-logo').length).toBe(blocks.length);
+  });
+
+  it('zeigt Heimteam links, „gegen“ mittig und Gastteam rechts', async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await addClub(user, 'FC Musterhausen');
+    await addClub(user, 'SV Beispielstadt');
+    await user.click(screen.getByRole('button', { name: 'Spielplan berechnen' }));
+    await screen.findByText(/Spielplan berechnet/);
+
+    // Ohne Logos lässt sich der Logo-Modus nicht wählen.
+    for (const button of screen.getAllByRole('button', { name: 'Logo' })) expect(button).toBeDisabled();
+
+    const home = within(screen.getByRole('table')).getAllByTestId('match-home')[0]!;
+    const pairing = home.parentElement!;
+    const [left, middle, right] = Array.from(pairing.children);
+    expect(left).toBe(home);
+    expect(middle).toHaveTextContent(/^gegen$/);
+    expect(right).toHaveAttribute('data-testid', 'match-away');
+    // Indikator vor dem Heim- und hinter dem Gastnamen
+    expect(left!.firstElementChild).toHaveClass('club-dot');
+    expect(right!.lastElementChild).toHaveClass('club-dot');
   });
 });
