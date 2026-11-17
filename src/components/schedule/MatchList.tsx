@@ -160,6 +160,8 @@ function MatchRow(props: {
             alignItems: 'center',
             columnGap: 1,
             rowGap: 0.25,
+            // Umbruch zwischen Wörtern; nur ein Wort, das allein nicht passt, wird geteilt.
+            // Die Namen haben dafür `min-width: 0`, sonst würden sie die Spalte sprengen.
             '& > *': { overflowWrap: 'break-word' },
           }}
         >
@@ -168,7 +170,9 @@ function MatchRow(props: {
             sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}
           >
             <ClubMarker club={m.homeClub} mode={props.marker} />
-            <span>{m.homeName}</span>
+            <Box component="span" sx={{ minWidth: 0 }}>
+              {m.homeName}
+            </Box>
           </Box>
           <Box component="span" sx={{ color: 'text.secondary', fontSize: '0.75rem', textAlign: 'center' }}>
             {t('schedule.vs')}
@@ -184,7 +188,9 @@ function MatchRow(props: {
               textAlign: 'right',
             }}
           >
-            <span>{m.awayName}</span>
+            <Box component="span" sx={{ minWidth: 0 }}>
+              {m.awayName}
+            </Box>
             <ClubMarker club={m.awayClub} mode={props.marker} />
           </Box>
         </Box>
