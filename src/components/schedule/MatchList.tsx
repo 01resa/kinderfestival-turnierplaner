@@ -28,28 +28,12 @@ import { teamDisplayName } from '../../domain/teams';
 import { timeOf } from '../../domain/time';
 import { formatDateTime, t } from '../../i18n';
 import { isScheduleStale } from '../../state/store';
+import type { ClubMarker as ClubMarkerMode } from '../../domain/model';
+import { ClubMarker, ClubMarkerToggle, useClubMarkerMode } from '../ClubMarker';
 import { EmptyState, SectionTitle } from '../common';
 import { useGenerate } from '../settings/useGenerate';
 import { MatchFlags } from './MatchFlags';
 import { useScheduleView, type MatchView } from './useScheduleView';
-
-function ClubDot(props: { color?: string }) {
-  return (
-    <Box
-      component="span"
-      aria-hidden
-      sx={{
-        display: 'inline-block',
-        width: 10,
-        height: 10,
-        borderRadius: '50%',
-        bgcolor: props.color ?? 'text.disabled',
-        mr: 0.75,
-        flexShrink: 0,
-      }}
-    />
-  );
-}
 
 interface RoundGroup {
   round: number;
@@ -143,7 +127,14 @@ function RoundFooter(props: { teams: Array<{ id: string; name: string }>; highli
   );
 }
 
-function MatchRow(props: { match: MatchView; firstOfSlot: boolean; lastOfSlot: boolean; active: boolean; highlighted: boolean }) {
+function MatchRow(props: {
+  match: MatchView;
+  firstOfSlot: boolean;
+  lastOfSlot: boolean;
+  active: boolean;
+  highlighted: boolean;
+  marker: ClubMarkerMode;
+}) {
   const m = props.match;
   return (
     <TableRow
@@ -159,17 +150,40 @@ function MatchRow(props: { match: MatchView; firstOfSlot: boolean; lastOfSlot: b
       </TableCell>
       <TableCell sx={{ overflowWrap: 'anywhere' }}>{m.fieldName}</TableCell>
       <TableCell>
-        <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, gap: { md: 1 }, flexWrap: 'wrap' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0, overflowWrap: 'anywhere' }}>
-            <ClubDot color={m.homeClub?.color} />
-            {m.homeName}
+        {/* Heimteam links, „gegen“ mittig, Gastteam rechts */}
+        <Box
+          className="match-pairing"
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
+            alignItems: 'center',
+            columnGap: 1,
+          }}
+        >
+          <Box
+            data-testid="match-home"
+            sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, overflowWrap: 'anywhere' }}
+          >
+            <ClubMarker club={m.homeClub} mode={props.marker} />
+            <span>{m.homeName}</span>
           </Box>
-          <Box component="span" sx={{ color: 'text.secondary', fontSize: '0.75rem', pl: { xs: 2.25, md: 0 } }}>
+          <Box component="span" sx={{ color: 'text.secondary', fontSize: '0.75rem', textAlign: 'center' }}>
             {t('schedule.vs')}
           </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0, overflowWrap: 'anywhere' }}>
-            <ClubDot color={m.awayClub?.color} />
-            {m.awayName}
+          <Box
+            data-testid="match-away"
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+              gap: 0.75,
+              minWidth: 0,
+              textAlign: 'right',
+              overflowWrap: 'anywhere',
+            }}
+          >
+            <span>{m.awayName}</span>
+            <ClubMarker club={m.awayClub} mode={props.marker} />
           </Box>
         </Box>
         <MatchFlags derby={m.derby} meeting={m.meeting} />
@@ -264,6 +278,7 @@ export const MatchList = forwardRef<HTMLDivElement, { highlightTeamId: string; o
   function MatchList(props, ref) {
     const { schedule, matches, tournament, teamName } = useScheduleView();
     const { request } = useGenerate();
+    const { mode: marker } = useClubMarkerMode();
     const stale = isScheduleStale(tournament);
 
     const rounds = groupByRound(matches, schedule?.byes ?? []);
@@ -276,7 +291,14 @@ export const MatchList = forwardRef<HTMLDivElement, { highlightTeamId: string; o
           <SectionTitle
             id="schedule-heading"
             icon={<EventNoteIcon />}
-            actions={schedule && <TeamFilter value={props.highlightTeamId} onChange={props.onHighlight} />}
+            actions={
+              schedule && (
+                <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
+                  <ClubMarkerToggle />
+                  <TeamFilter value={props.highlightTeamId} onChange={props.onHighlight} />
+                </Stack>
+              )
+            }
           >
             {t('schedule.title')}
             <Typography component="span" className="print-only" sx={{ display: 'none' }}>
@@ -324,6 +346,7 @@ export const MatchList = forwardRef<HTMLDivElement, { highlightTeamId: string; o
                         lastOfSlot={i === games.length - 1 || games[i + 1]!.slot !== m.slot}
                         active={involves(m)}
                         highlighted={!!props.highlightTeamId && involves(m)}
+                        marker={marker}
                       />
                     ))}
                     {byeTeamIds.length > 0 && (
