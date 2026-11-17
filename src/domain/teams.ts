@@ -49,10 +49,17 @@ export function renumberClubTeams(teams: readonly Team[], clubId: string): Team[
   return teams.map((t) => (newOrder.has(t.id) ? { ...t, order: newOrder.get(t.id)! } : t));
 }
 
-/** Farbpalette für Vereine – kräftig genug für Text in Weiß (WCAG AA, ≥ 4.5:1). */
+/**
+ * Farbpalette für Vereine. Die ersten zwölf sind kräftig genug für weißen
+ * Text und werden neuen Vereinen der Reihe nach zugewiesen; danach folgen
+ * weitere typische Vereinsfarben (auch helle wie Gelb oder Weiß – die
+ * Textfarbe wird dafür per `contrastText` gewählt).
+ */
 export const CLUB_COLORS = [
   '#1565C0', '#C62828', '#2E7D32', '#6A1B9A', '#AD1457', '#00695C',
   '#4E342E', '#283593', '#BF360C', '#37474F', '#33691E', '#0277BD',
+  '#0D47A1', '#880E4F', '#1B5E20', '#43A047', '#4FC3F7', '#EF6C00',
+  '#FFB300', '#FDD835', '#9E9E9E', '#000000', '#FFFFFF', '#D81B60',
 ] as const;
 
 export function nextClubColor(clubs: readonly Club[]): string {
