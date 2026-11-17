@@ -11,6 +11,13 @@ Offline-Fähigkeit am Sportplatz.
 - **Vereine & Teams** – Vereine frei benennen, beliebig viele Teams melden; Teams werden
   römisch durchnummeriert („FC Musterhausen I“, „FC Musterhausen II“), können umbenannt
   und entfernt werden (mit „Rückgängig“).
+- **Vereinsfarben & Logos** – Palette mit 24 typischen Vereinsfarben, eigene Farbe per
+  Farbcode (`#FFD700`) oder Farbwähler. Optional ein Logo pro Verein (Datei, Strg+V oder
+  „Aus Zwischenablage“): verzerrungsfrei auf höchstens 128 px verkleinert und als
+  WebP/PNG gespeichert; seine Hauptfarbe wird zur Vereinsfarbe. Ein Umschalter
+  „Farbe / Logo“ zeigt in Spieltabelle und Feldübersicht Farbpunkte oder Logos
+  (höchstens 1,5 × Schrifthöhe; ohne Logo Rückfall auf den Farbpunkt). Text auf
+  Vereinsfarben wird je nach Helligkeit schwarz oder weiß gesetzt.
 - **Konfiguration mit Defaults** – 5 Runden, 10 Min. Spieldauer, 3 Min. Pause, Beginn
   nächster Samstag 10:30 Uhr, 3 Spielfelder; Felder frei benennbar mit Typ
   (Jugendtore, Minitore, Andere) und Hinweis.
@@ -20,9 +27,14 @@ Offline-Fähigkeit am Sportplatz.
   und, wo unvermeidbar, deutlich markiert und zusammengefasst.
 - **Drei Zonen auf einer Seite** – oben Einstellungen (Akkordeon mit geführtem
   3-Schritte-Flow), Mitte Spielkombinationen (nach Runden gruppiert mit abgesetzter
-  Kopfzeile je Runde und Fußzeile für spielfreie Teams; Uhrzeit, Feld, Teams, Markierungen),
-  unten grafische Spielfeld-Übersicht (Bahnen pro Feld, Zeitachse, Vereinsfarben, Zoom,
-  Hoch-/Querformat, „Jetzt“-Linie). Ab Desktop-Breite stehen Liste und Grafik nebeneinander.
+  Kopfzeile je Runde und Fußzeile für spielfreie Teams; Uhrzeit, Feld, Markierungen,
+  Heimteam linksbündig – „gegen“ mittig – Gastteam rechtsbündig), unten grafische
+  Spielfeld-Übersicht (Bahnen pro Feld, Zeitachse, „Jetzt“-Linie, Hoch-/Querformat).
+  Jeder Spielblock zeigt Uhrzeit, Team 1, „–“ und Team 2 untereinander – im Farbmodus oben/
+  unten in den Vereinsfarben, im Logomodus mit oben/unten geteiltem Rahmen und Logos. Der
+  Zoom lässt sich nur so weit verkleinern, dass alle Texte vollständig lesbar bleiben
+  ([`gridLayout.ts`](src/components/schedule/gridLayout.ts)). Ab Desktop-Breite stehen
+  Liste und Grafik nebeneinander.
 - **Teams hervorheben** – ein Team auswählen, alle anderen Spiele werden abgeblendet
   (praktisch für Eltern).
 - **Export** – Druck-/PDF-Ansicht, Bild-Export (Teilen-Menü am Smartphone, z. B. WhatsApp),
@@ -108,8 +120,8 @@ vite-plugin-pwa/Workbox, Vitest + Testing Library.
 - *Mehrbenutzer/Backend:* Die UI kennt nur `TournamentRepository`
   (`list/get/save/delete`, optional `subscribe` für Live-Änderungen). Eine REST-/WebSocket-
   Implementierung kann in `src/data/index.ts` eingehängt werden.
-- *Datenhaltung:* Das JSON-Schema beschreibt Turnier, Verein, Team, Feld, Konfiguration und
-  Spiel; IDs sind stabile Strings, Zeiten lokale ISO-Strings – direkt auf SQLite/Postgres
+- *Datenhaltung:* Das JSON-Schema beschreibt Turnier, Verein (inkl. optionalem `logo` als
+  Data-URL), Team, Feld, Konfiguration, Darstellung (`display.clubMarker`) und Spiel; IDs sind stabile Strings, Zeiten lokale ISO-Strings – direkt auf SQLite/Postgres
   abbildbar. `schemaVersion` + Migrations-Hook in `importExport.ts`.
 - *Weitere Exporte:* CSV oder iCal (Spieltermine) als `TournamentExporter` implementieren und
   in `exporters` eintragen – das Menü zeigt sie automatisch an.
