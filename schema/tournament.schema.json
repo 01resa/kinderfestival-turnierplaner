@@ -36,6 +36,11 @@
           "color": {
             "type": "string",
             "pattern": "^#[0-9a-fA-F]{6}$"
+          },
+          "logo": {
+            "type": "string",
+            "maxLength": 200000,
+            "pattern": "^data:image\\/(png|webp);base64,[A-Za-z0-9+/]+=*$"
           }
         },
         "required": [
@@ -389,6 +394,24 @@
           "type": "null"
         }
       ]
+    },
+    "display": {
+      "type": "object",
+      "properties": {
+        "clubMarker": {
+          "type": "string",
+          "enum": [
+            "color",
+            "logo"
+          ],
+          "description": "Vereinskennzeichnung in Spieltabelle und Feldübersicht: Farbpunkt oder Logo"
+        }
+      },
+      "required": [
+        "clubMarker"
+      ],
+      "additionalProperties": false,
+      "description": "Darstellungsoptionen"
     },
     "createdAt": {
       "type": "string"
