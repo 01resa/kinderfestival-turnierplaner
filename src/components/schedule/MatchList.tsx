@@ -155,14 +155,17 @@ function MatchRow(props: {
           className="match-pairing"
           sx={{
             display: 'grid',
-            gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
+            // Am Handy untereinander (Ausrichtung bleibt links/mittig/rechts), sonst nebeneinander.
+            gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'minmax(0, 1fr) auto minmax(0, 1fr)' },
             alignItems: 'center',
             columnGap: 1,
+            rowGap: 0.25,
+            '& > *': { overflowWrap: 'break-word' },
           }}
         >
           <Box
             data-testid="match-home"
-            sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, overflowWrap: 'anywhere' }}
+            sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}
           >
             <ClubMarker club={m.homeClub} mode={props.marker} />
             <span>{m.homeName}</span>
@@ -179,7 +182,6 @@ function MatchRow(props: {
               gap: 0.75,
               minWidth: 0,
               textAlign: 'right',
-              overflowWrap: 'anywhere',
             }}
           >
             <span>{m.awayName}</span>

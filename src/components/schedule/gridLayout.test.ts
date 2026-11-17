@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  blockMinWidth,
   BLOCK_LINE_PX,
+  BLOCK_MARKER_PX,
+  BLOCK_PADDING_X_PX,
   BLOCK_LINES,
   BLOCK_MIN_WIDTH_PX,
   BLOCK_PADDING_PX,
@@ -8,6 +11,8 @@ import {
   minPxPerMinute,
   TICK_MIN_SPACING,
   tickStep,
+  laneMinWidth,
+  LANE_MIN_WIDTH_PX,
   zoomLevels,
   type Orientation,
 } from './gridLayout';
@@ -78,5 +83,32 @@ describe('tickStep', () => {
 
   it('wählt bei hohem Zoom die feinste Teilung', () => {
     expect(tickStep(27, 'vertical')).toBe(5);
+  });
+});
+
+describe('blockMinWidth', () => {
+  const measure = (text: string) => text.length * 7;
+
+  it('reicht für den längsten Namen samt Kennzeichnung und Rand', () => {
+    const names = ['FC A', 'FC Musterhausen III', 'SV B'];
+    expect(blockMinWidth(names, { withMarker: false, measure })).toBe(19 * 7 + BLOCK_PADDING_X_PX);
+    expect(blockMinWidth(names, { withMarker: true, measure })).toBe(19 * 7 + BLOCK_MARKER_PX + BLOCK_PADDING_X_PX);
+  });
+
+  it('unterschreitet die Mindestbreite nie', () => {
+    expect(blockMinWidth(['A'], { withMarker: true, measure })).toBe(BLOCK_MIN_WIDTH_PX);
+    expect(blockMinWidth([], { withMarker: false })).toBe(BLOCK_MIN_WIDTH_PX);
+  });
+
+  it('schätzt ohne Messfunktion', () => {
+    expect(blockMinWidth(['X'.repeat(40)], { withMarker: false })).toBeGreaterThan(BLOCK_MIN_WIDTH_PX);
+  });
+
+  it('bestimmt Zoom (Querformat) und Bahnbreite (Hochformat) aus der Blockbreite', () => {
+    const width = 230;
+    const ppm = minPxPerMinute({ orientation: 'horizontal', gameDurationMin: 10, blockWidthPx: width });
+    expect(10 * ppm).toBeGreaterThanOrEqual(width);
+    expect(laneMinWidth(width)).toBe(width + 8);
+    expect(laneMinWidth(10)).toBe(LANE_MIN_WIDTH_PX);
   });
 });

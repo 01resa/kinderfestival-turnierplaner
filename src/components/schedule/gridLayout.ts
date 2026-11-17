@@ -24,18 +24,49 @@ export const HORIZONTAL_LANE_PX = BLOCK_LINES * BLOCK_LINE_PX + BLOCK_PADDING_PX
 /** Faktoren der Zoomstufen relativ zur kleinsten lesbaren Stufe. */
 const ZOOM_FACTORS = [1, 1.25, 1.5, 2, 3] as const;
 
+/** Waagerechter Innenabstand + Rahmen eines Blocks (links + rechts) in px. */
+export const BLOCK_PADDING_X_PX = 24;
+/** Breite von Logo bzw. Farbpunkt samt Abstand vor dem Teamnamen. */
+export const BLOCK_MARKER_PX = BLOCK_LINE_PX + 4;
+
+/** Grobe Breitenschätzung für Text, wenn kein Canvas zum Messen da ist (z. B. jsdom). */
+export function estimateTextWidth(text: string, fontPx: number = BLOCK_FONT_PX): number {
+  return Math.ceil(text.length * fontPx * 0.6);
+}
+
+/**
+ * Breite, die ein Block braucht, damit der längste Teamname vollständig
+ * lesbar ist – mindestens {@link BLOCK_MIN_WIDTH_PX}.
+ */
+export function blockMinWidth(
+  names: readonly string[],
+  opts: { withMarker: boolean; measure?: (text: string) => number },
+): number {
+  const measure = opts.measure ?? ((text: string) => estimateTextWidth(text));
+  const longest = names.reduce((max, name) => Math.max(max, measure(name)), 0);
+  const needed = Math.ceil(longest) + (opts.withMarker ? BLOCK_MARKER_PX : 0) + BLOCK_PADDING_X_PX;
+  return Math.max(BLOCK_MIN_WIDTH_PX, needed);
+}
+
 /** Kleinste Pixel-pro-Minute-Zahl, bei der ein Spielblock noch alle Texte zeigt. */
 export function minPxPerMinute(opts: {
   orientation: Orientation;
   gameDurationMin: number;
   lineHeightPx?: number;
+  /** Benötigte Blockbreite im Querformat (siehe {@link blockMinWidth}). */
+  blockWidthPx?: number;
 }): number {
   const duration = Math.max(1, opts.gameDurationMin);
   const needed =
     opts.orientation === 'vertical'
       ? BLOCK_LINES * (opts.lineHeightPx ?? BLOCK_LINE_PX) + BLOCK_PADDING_PX
-      : BLOCK_MIN_WIDTH_PX;
+      : Math.max(BLOCK_MIN_WIDTH_PX, opts.blockWidthPx ?? 0);
   return Math.max(1, Math.ceil(needed / duration));
+}
+
+/** Mindestbreite einer Feld-Bahn im Hochformat: Block plus 4 px Rand je Seite. */
+export function laneMinWidth(blockWidthPx: number): number {
+  return Math.max(LANE_MIN_WIDTH_PX, blockWidthPx + 8);
 }
 
 /** Aufsteigende, eindeutige Zoomstufen in px/Minute; die erste ist `min`. */
