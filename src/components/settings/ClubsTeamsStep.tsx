@@ -1,5 +1,8 @@
-import { useState } from 'react';
+import { useState, type ChangeEvent, type ClipboardEvent } from 'react';
 import AddIcon from '@mui/icons-material/Add';
+import AddPhotoAlternateIcon from '@mui/icons-material/AddPhotoAlternateOutlined';
+import ContentPasteIcon from '@mui/icons-material/ContentPaste';
+import FileUploadIcon from '@mui/icons-material/FileUploadOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import EditIcon from '@mui/icons-material/Edit';
 import GroupsIcon from '@mui/icons-material/Groups';
@@ -22,12 +25,15 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import { isLightColor, normalizeHex } from '../../domain/color';
 import type { Club, Team } from '../../domain/model';
 import { LIMITS } from '../../domain/limits';
 import { CLUB_COLORS, teamDisplayName, teamsOfClub } from '../../domain/teams';
 import { t } from '../../i18n';
 import { useStore } from '../../state/store';
 import { DraftTextField, EmptyState } from '../common';
+import { canReadClipboard, imageFromClipboardData, LOGO_ACCEPT, LogoError, processLogo, readClipboardImage } from '../logo';
+import { pickFile } from '../share';
 
 function useClubNameValidator(ownId?: string) {
   const clubs = useStore((s) => s.tournament.clubs);
@@ -141,12 +147,200 @@ function TeamRenameDialog(props: { team: Team | null; onClose: () => void }) {
   );
 }
 
+/** Farbauswahl: große Palette, Farbcode und freier Farbwähler. */
+function ColorMenu(props: { club: Club; anchor: HTMLElement | null; onClose: () => void }) {
+  const { club } = props;
+  const setClubColor = useStore((s) => s.setClubColor);
+  return (
+    <Menu
+      anchorEl={props.anchor}
+      open={!!props.anchor}
+      onClose={props.onClose}
+      slotProps={{ list: { 'aria-label': t('clubs.colorPalette'), sx: { pb: 0 } } }}
+    >
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(6, 44px)', gap: 0.5, px: 1 }}>
+        {CLUB_COLORS.map((color) => (
+          <MenuItem
+            key={color}
+            selected={color === club.color.toUpperCase()}
+            aria-label={color}
+            onClick={() => {
+              setClubColor(club.id, color);
+              props.onClose();
+            }}
+            sx={{ p: 0, minHeight: 44, justifyContent: 'center', borderRadius: 2 }}
+          >
+            <Box
+              sx={{
+                width: 30,
+                height: 30,
+                borderRadius: '50%',
+                bgcolor: color,
+                border: 1,
+                borderColor: isLightColor(color) ? 'text.secondary' : 'transparent',
+              }}
+            />
+          </MenuItem>
+        ))}
+      </Box>
+      {/* Tastatureingaben im Textfeld nicht als Menü-Navigation behandeln */}
+      <Box
+        sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', px: 1.5, pt: 1.5, pb: 1 }}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') e.stopPropagation();
+        }}
+      >
+        <DraftTextField
+          size="small"
+          label={t('clubs.colorCode')}
+          value={club.color.toUpperCase()}
+          validate={(v) => (normalizeHex(v) ? null : t('clubs.colorCode.invalid'))}
+          onCommit={(v) => setClubColor(club.id, normalizeHex(v)!)}
+          helperText={t('clubs.colorCode.help')}
+          sx={{ width: 170 }}
+          slotProps={{ htmlInput: { maxLength: 7, spellCheck: false, autoComplete: 'off' } }}
+        />
+        <Tooltip title={t('clubs.colorPicker')}>
+          <Box
+            component="input"
+            type="color"
+            aria-label={t('clubs.colorPicker')}
+            value={club.color.toLowerCase()}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => {
+              const hex = normalizeHex(e.target.value);
+              if (hex) setClubColor(club.id, hex);
+            }}
+            sx={{ width: 48, height: 40, p: 0.25, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: 'transparent', cursor: 'pointer' }}
+          />
+        </Tooltip>
+      </Box>
+    </Menu>
+  );
+}
+
+/** Logo setzen per Datei, Einfügen (Strg+V) oder Zwischenablage-Knopf. */
+function LogoDialog(props: { club: Club; open: boolean; onClose: () => void }) {
+  const { club } = props;
+  const { setClubLogo, removeClubLogo, notify } = useStore.getState();
+  const [busy, setBusy] = useState(false);
+
+  const apply = async (blob: Blob | null) => {
+    if (!blob) return;
+    setBusy(true);
+    try {
+      const { dataUrl, color } = await processLogo(blob);
+      setClubLogo(club.id, dataUrl, color);
+      notify({ severity: 'success', message: 'clubs.logo.set', params: { name: club.name } });
+    } catch (err) {
+      const tooLarge = err instanceof LogoError && err.code === 'tooLarge';
+      notify({ severity: 'error', message: tooLarge ? 'clubs.logo.tooLarge' : 'clubs.logo.invalid' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const fromClipboard = async () => {
+    try {
+      const blob = await readClipboardImage();
+      if (blob) await apply(blob);
+      else notify({ severity: 'info', message: 'clubs.logo.clipboardEmpty' });
+    } catch {
+      notify({ severity: 'warning', message: 'clubs.logo.clipboardDenied' });
+    }
+  };
+
+  return (
+    <Dialog
+      open={props.open}
+      onClose={props.onClose}
+      aria-labelledby={`logo-title-${club.id}`}
+      fullWidth
+      maxWidth="xs"
+      onPaste={(e: ClipboardEvent) => {
+        const file = imageFromClipboardData(e.clipboardData);
+        e.preventDefault();
+        if (file) void apply(file);
+        else notify({ severity: 'info', message: 'clubs.logo.clipboardEmpty' });
+      }}
+    >
+      <DialogTitle id={`logo-title-${club.id}`}>
+        {t('clubs.logo.title')} – {club.name}
+      </DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ alignItems: 'center' }}>
+          <Box
+            tabIndex={0}
+            role="group"
+            aria-label={t('clubs.logo.pasteZone')}
+            sx={{
+              width: '100%',
+              minHeight: 140,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 1,
+              border: '2px dashed',
+              borderColor: 'divider',
+              borderRadius: 3,
+              p: 2,
+              color: 'text.secondary',
+              opacity: busy ? 0.5 : 1,
+            }}
+          >
+            {club.logo ? (
+              <Box
+                component="img"
+                src={club.logo}
+                alt={t('clubs.logo', { name: club.name })}
+                sx={{ maxWidth: 96, maxHeight: 96, objectFit: 'contain' }}
+              />
+            ) : (
+              <Typography variant="body2">{t('clubs.logo.none')}</Typography>
+            )}
+            <Typography variant="caption">{t('clubs.logo.pasteZone')}</Typography>
+          </Box>
+          <Typography variant="body2" color="text.secondary">
+            {t('clubs.logo.hint')}
+          </Typography>
+          <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 1, justifyContent: 'center' }}>
+            <Button
+              variant="outlined"
+              startIcon={<FileUploadIcon />}
+              disabled={busy}
+              onClick={() => void pickFile(LOGO_ACCEPT).then(apply)}
+            >
+              {t('clubs.logo.pick')}
+            </Button>
+            {canReadClipboard() && (
+              <Button variant="outlined" startIcon={<ContentPasteIcon />} disabled={busy} onClick={() => void fromClipboard()}>
+                {t('clubs.logo.clipboard')}
+              </Button>
+            )}
+            {club.logo && (
+              <Button color="error" startIcon={<DeleteOutlineIcon />} disabled={busy} onClick={() => removeClubLogo(club.id)}>
+                {t('clubs.logo.remove')}
+              </Button>
+            )}
+          </Stack>
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button variant="contained" onClick={props.onClose}>
+          {t('clubs.logo.close')}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 function ClubCard(props: { club: Club; onRenameTeam: (team: Team) => void }) {
   const { club } = props;
   const { clubs, teams } = useStore((s) => s.tournament);
-  const { renameClub, removeClub, addTeam, removeTeam, setClubColor } = useStore.getState();
+  const { renameClub, removeClub, addTeam, removeTeam } = useStore.getState();
   const validate = useClubNameValidator(club.id);
   const [colorAnchor, setColorAnchor] = useState<HTMLElement | null>(null);
+  const [logoOpen, setLogoOpen] = useState(false);
   const clubTeams = teamsOfClub(teams, club.id);
 
   return (
@@ -167,7 +361,16 @@ function ClubCard(props: { club: Club; onRenameTeam: (team: Team) => void }) {
               aria-haspopup="menu"
               onClick={(e) => setColorAnchor(e.currentTarget)}
             >
-              <PaletteIcon sx={{ color: club.color }} />
+              <PaletteIcon sx={{ color: club.color, ...(isLightColor(club.color) ? { filter: 'drop-shadow(0 0 1px rgba(0,0,0,.8))' } : {}) }} />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title={t('clubs.logo', { name: club.name })}>
+            <IconButton aria-label={t('clubs.logo', { name: club.name })} aria-haspopup="dialog" onClick={() => setLogoOpen(true)}>
+              {club.logo ? (
+                <Box component="img" src={club.logo} alt="" sx={{ width: 24, height: 24, objectFit: 'contain' }} />
+              ) : (
+                <AddPhotoAlternateIcon />
+              )}
             </IconButton>
           </Tooltip>
           <Tooltip title={t('clubs.remove', { name: club.name })}>
@@ -175,24 +378,8 @@ function ClubCard(props: { club: Club; onRenameTeam: (team: Team) => void }) {
               <DeleteOutlineIcon />
             </IconButton>
           </Tooltip>
-          <Menu anchorEl={colorAnchor} open={!!colorAnchor} onClose={() => setColorAnchor(null)}>
-            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, 48px)', gap: 0.5, px: 1 }}>
-              {CLUB_COLORS.map((color) => (
-                <MenuItem
-                  key={color}
-                  selected={color === club.color}
-                  aria-label={color}
-                  onClick={() => {
-                    setClubColor(club.id, color);
-                    setColorAnchor(null);
-                  }}
-                  sx={{ p: 0, justifyContent: 'center', borderRadius: 2 }}
-                >
-                  <Box sx={{ width: 32, height: 32, borderRadius: '50%', bgcolor: color }} />
-                </MenuItem>
-              ))}
-            </Box>
-          </Menu>
+          <ColorMenu club={club} anchor={colorAnchor} onClose={() => setColorAnchor(null)} />
+          <LogoDialog club={club} open={logoOpen} onClose={() => setLogoOpen(false)} />
         </Box>
 
         <List dense aria-label={t('clubs.teamCount', { count: clubTeams.length })}>
