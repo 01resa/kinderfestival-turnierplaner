@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type ClipboardEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react';
 import AddIcon from '@mui/icons-material/Add';
 import AddPhotoAlternateIcon from '@mui/icons-material/AddPhotoAlternateOutlined';
 import ContentPasteIcon from '@mui/icons-material/ContentPaste';
@@ -215,23 +215,27 @@ function LogoDialog(props: { club: Club; open: boolean; onClose: () => void }) {
   const { club } = props;
   const { setClubLogo, removeClubLogo, notify } = useStore.getState();
   const [busy, setBusy] = useState(false);
+  // Ref statt nur State: Ein zweites Einfügen im selben Render-Durchlauf sieht sonst noch `busy = false`.
+  const busyRef = useRef(false);
 
   const apply = async (blob: Blob | null) => {
-    if (!blob) return;
+    if (!blob || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
       const { dataUrl, color } = await processLogo(blob);
-      setClubLogo(club.id, dataUrl, color);
-      notify({ severity: 'success', message: 'clubs.logo.set', params: { name: club.name } });
+      setClubLogo(club.id, dataUrl, color); // meldet „übernommen“ mit Rückgängig
     } catch (err) {
       const tooLarge = err instanceof LogoError && err.code === 'tooLarge';
       notify({ severity: 'error', message: tooLarge ? 'clubs.logo.tooLarge' : 'clubs.logo.invalid' });
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const fromClipboard = async () => {
+    if (busyRef.current) return;
     try {
       const blob = await readClipboardImage();
       if (blob) await apply(blob);
@@ -251,6 +255,8 @@ function LogoDialog(props: { club: Club; open: boolean; onClose: () => void }) {
       onPaste={(e: ClipboardEvent) => {
         const file = imageFromClipboardData(e.clipboardData);
         e.preventDefault();
+        // Während ein Logo verarbeitet wird, wird nichts weiteres eingefügt (sonst gewinnt das langsamere Bild).
+        if (busyRef.current) return;
         if (file) void apply(file);
         else notify({ severity: 'info', message: 'clubs.logo.clipboardEmpty' });
       }}

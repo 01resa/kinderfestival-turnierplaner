@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from '@mui/material/styles';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { processLogo } from './components/logo';
 import { InMemoryTournamentRepository } from './data';
 import { createTournament } from './domain/factory';
 import { setRepository, useStore } from './state/store';
@@ -251,5 +252,33 @@ describe('App (Integration)', () => {
     // Indikator vor dem Heim- und hinter dem Gastnamen
     expect(left!.firstElementChild).toHaveClass('club-dot');
     expect(right!.lastElementChild).toHaveClass('club-dot');
+  });
+
+  it('verarbeitet beim Einfügen immer nur ein Logo gleichzeitig', async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await addClub(user, 'FC Musterhausen');
+    let finish: (v: { dataUrl: string; color: string }) => void = () => {};
+    const mocked = vi.mocked(processLogo);
+    mocked.mockClear();
+    mocked.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+
+    await user.click(screen.getByRole('button', { name: 'Logo für FC Musterhausen' }));
+    const dialog = await screen.findByRole('dialog', { name: /Vereinslogo/ });
+    const zone = within(dialog).getByRole('group', { name: 'Bild hier einfügen (Strg+V)' });
+    const paste = (name: string) => {
+      const file = new File(['x'], name, { type: 'image/png' });
+      fireEvent.paste(zone, { clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => file }], files: [file] } });
+    };
+    paste('erstes.png');
+    paste('zweites.png');
+    expect(mocked).toHaveBeenCalledTimes(1);
+
+    await act(async () => finish({ dataUrl: LOGO, color: '#123456' }));
+    expect(await screen.findByText('Logo für FC Musterhausen übernommen.')).toBeInTheDocument();
+    expect(useStore.getState().tournament.clubs[0]).toMatchObject({ logo: LOGO, color: '#123456' });
+    // Danach ist wieder Einfügen möglich.
+    paste('drittes.png');
+    expect(mocked).toHaveBeenCalledTimes(2);
   });
 });

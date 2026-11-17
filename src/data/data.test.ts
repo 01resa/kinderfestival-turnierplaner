@@ -108,6 +108,31 @@ describe('Vereinslogo und Darstellung', () => {
     expect(useStore.getState().tournament.clubs[0]).toMatchObject({ logo: LOGO, color: before });
   });
 
+  it('setzt ein Logo mit Rückgängig – alte Farbe und altes Logo kommen zurück', () => {
+    useStore.setState({ tournament: createTournament(), notice: null });
+    const s = useStore.getState();
+    const a = s.addClub('FC A');
+    s.setClubColor(a, '#123456');
+    s.setClubLogo(a, LOGO, '#FFD700');
+    const other = LOGO.replace('iVBOR', 'iVBOS');
+    s.setClubLogo(a, other, '#000000');
+    expect(useStore.getState().tournament.clubs[0]).toMatchObject({ logo: other, color: '#000000' });
+    expect(useStore.getState().notice).toMatchObject({ message: 'clubs.logo.set', params: { name: 'FC A' } });
+
+    useStore.getState().undo();
+    expect(useStore.getState().tournament.clubs[0]).toMatchObject({ logo: LOGO, color: '#FFD700' });
+
+    // Erste Übernahme rückgängig ⇒ eigene Farbe, kein Logo
+    useStore.setState({ tournament: createTournament(), notice: null });
+    const b = useStore.getState().addClub('FC B');
+    useStore.getState().setClubColor(b, '#123456');
+    useStore.getState().setClubLogo(b, LOGO, '#FFD700');
+    useStore.getState().undo();
+    const club = useStore.getState().tournament.clubs[0]!;
+    expect(club.color).toBe('#123456');
+    expect(club.logo).toBeUndefined();
+  });
+
   it('entfernt ein Logo mit Rückgängig-Möglichkeit', () => {
     useStore.setState({ tournament: createTournament(), notice: null });
     const s = useStore.getState();
