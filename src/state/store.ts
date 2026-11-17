@@ -152,11 +152,18 @@ export const useStore = create<AppState>()((set, get) => {
     setClubColor: (id, color) =>
       mutate((t) => ({ ...t, clubs: t.clubs.map((c) => (c.id === id ? { ...c, color } : c)) })),
 
-    setClubLogo: (id, logo, color) =>
-      mutate((t) => ({
-        ...t,
-        clubs: t.clubs.map((c) => (c.id === id ? { ...c, logo, ...(color ? { color } : {}) } : c)),
-      })),
+    setClubLogo(id, logo, color) {
+      const club = get().tournament.clubs.find((c) => c.id === id);
+      if (!club) return;
+      // Mit Rückgängig: Das Logo ersetzt ein vorheriges Logo und die Vereinsfarbe.
+      mutate(
+        (t) => ({
+          ...t,
+          clubs: t.clubs.map((c) => (c.id === id ? { ...c, logo, ...(color ? { color } : {}) } : c)),
+        }),
+        { message: 'clubs.logo.set', params: { name: club.name } },
+      );
+    },
 
     removeClubLogo(id) {
       const club = get().tournament.clubs.find((c) => c.id === id);
