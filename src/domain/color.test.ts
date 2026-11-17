@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contrastText, dominantColor, isLightColor, normalizeHex } from './color';
+import { contrastText, dominantColor, needsOutline, normalizeHex } from './color';
 
 function pixels(list: Array<[number, number, number, number]>): Uint8ClampedArray {
   return new Uint8ClampedArray(list.flat());
@@ -34,10 +34,16 @@ describe('contrastText', () => {
     expect(contrastText('#C62828')).toBe('#fff'); // Rot
   });
 
-  it('erkennt helle Farben', () => {
-    expect(isLightColor('#FFFFFF')).toBe(true);
-    expect(isLightColor('#FFEB3B')).toBe(true);
-    expect(isLightColor('#1565C0')).toBe(false);
+  it('umrandet Farben, die sich kaum vom Hintergrund abheben', () => {
+    expect(needsOutline('#FFFFFF', 'light')).toBe(true);
+    expect(needsOutline('#FDD835', 'light')).toBe(true);
+    expect(needsOutline('#1565C0', 'light')).toBe(false);
+    expect(needsOutline('#000000', 'light')).toBe(false);
+
+    expect(needsOutline('#000000', 'dark')).toBe(true);
+    expect(needsOutline('#171D17', 'dark')).toBe(true);
+    expect(needsOutline('#FFFFFF', 'dark')).toBe(false);
+    expect(needsOutline('#FDD835', 'dark')).toBe(false);
   });
 });
 

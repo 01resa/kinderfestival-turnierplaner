@@ -7,10 +7,10 @@ import Box from '@mui/material/Box';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
-import { isLightColor } from '../domain/color';
 import type { Club, ClubMarker as ClubMarkerMode } from '../domain/model';
 import { t } from '../i18n';
 import { useStore } from '../state/store';
+import { outlineSx } from './clubColorSx';
 
 /** Gewählter Modus und ob überhaupt ein Verein ein Logo hat. */
 export function useClubMarkerMode(): { mode: ClubMarkerMode; hasLogos: boolean } {
@@ -24,8 +24,13 @@ export function markerLogo(club: Club | undefined, mode: ClubMarkerMode): string
   return mode === 'logo' ? club?.logo : undefined;
 }
 
-export function ClubMarker(props: { club: Club | undefined; mode: ClubMarkerMode }) {
+/**
+ * `className` wird weitergereicht – MUI setzt darüber z. B. die Abstände,
+ * wenn der Marker als `icon` eines Chips dient.
+ */
+export function ClubMarker(props: { club: Club | undefined; mode: ClubMarkerMode; className?: string }) {
   const logo = markerLogo(props.club, props.mode);
+  const className = (base: string) => (props.className ? `${base} ${props.className}` : base);
   if (logo) {
     return (
       <Box
@@ -33,7 +38,7 @@ export function ClubMarker(props: { club: Club | undefined; mode: ClubMarkerMode
         src={logo}
         alt=""
         aria-hidden
-        className="club-logo"
+        className={className('club-logo')}
         sx={{
           display: 'inline-block',
           height: '1.5em',
@@ -51,21 +56,22 @@ export function ClubMarker(props: { club: Club | undefined; mode: ClubMarkerMode
     <Box
       component="span"
       aria-hidden
-      className="club-dot"
-      sx={{
-        display: 'inline-block',
-        width: '0.75em',
-        height: '0.75em',
-        boxSizing: 'border-box',
-        borderRadius: '50%',
-        bgcolor: color ?? 'text.disabled',
-        flexShrink: 0,
-        // Helle Vereinsfarben (Weiß, Gelb) bleiben mit Rand auf hellem Grund sichtbar.
-        border: color && isLightColor(color) ? 1 : 0,
-        borderColor: 'text.secondary',
-        printColorAdjust: 'exact',
-        WebkitPrintColorAdjust: 'exact',
-      }}
+      className={className('club-dot')}
+      sx={[
+        {
+          display: 'inline-block',
+          width: '0.75em',
+          height: '0.75em',
+          boxSizing: 'border-box',
+          borderRadius: '50%',
+          bgcolor: color ?? 'text.disabled',
+          flexShrink: 0,
+          printColorAdjust: 'exact',
+          WebkitPrintColorAdjust: 'exact',
+        },
+        // Kaum sichtbare Farben (Weiß/Gelb hell, Schwarz dunkel) bekommen einen Rand.
+        ...outlineSx(color),
+      ]}
     />
   );
 }

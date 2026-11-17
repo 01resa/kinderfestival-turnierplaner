@@ -42,9 +42,18 @@ export function contrastText(background: string): '#000' | '#fff' {
   return contrastRatio(background, '#000000') >= contrastRatio(background, '#FFFFFF') ? '#000' : '#fff';
 }
 
-/** Gilt eine Farbe als „hell“, braucht ein Farbpunkt einen Rand, um auf hellem Grund sichtbar zu sein. */
-export function isLightColor(hex: string): boolean {
-  return relativeLuminance(hex) > 0.6;
+export type ColorScheme = 'light' | 'dark';
+
+/** Hintergrund, auf dem Vereinsfarben im jeweiligen Farbschema meist stehen (Karten/„paper“). */
+export const SURFACE: Record<ColorScheme, string> = { light: '#FFFFFF', dark: '#171D17' };
+
+/**
+ * Hebt sich eine Vereinsfarbe im Farbschema kaum vom Hintergrund ab
+ * (z. B. Weiß/Gelb im hellen, Schwarz im dunklen Design), braucht ein
+ * Farbpunkt einen Rand, um sichtbar zu bleiben.
+ */
+export function needsOutline(color: string, scheme: ColorScheme): boolean {
+  return contrastRatio(color, SURFACE[scheme]) < 1.5;
 }
 
 function toHex(r: number, g: number, b: number): string {
