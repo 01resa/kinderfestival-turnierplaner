@@ -16,19 +16,21 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import { contrastText } from '../../domain/color';
+import { contrastText, isLightColor } from '../../domain/color';
 import type { ClubMarker as ClubMarkerMode } from '../../domain/model';
 import { addMinutes, diffMinutes, nowLocal, timeOf } from '../../domain/time';
 import { t } from '../../i18n';
 import { ClubMarker, ClubMarkerToggle, markerLogo, useClubMarkerMode } from '../ClubMarker';
 import { SectionTitle } from '../common';
 import {
+  blockMinWidth,
   BLOCK_FONT_PX,
   BLOCK_LINE_PX,
   BLOCK_LINES,
   clampZoom,
+  estimateTextWidth,
   HORIZONTAL_LANE_PX,
-  LANE_MIN_WIDTH_PX,
+  laneMinWidth,
   minPxPerMinute,
   tickStep as tickStepFor,
   zoomLevels,
@@ -51,6 +53,24 @@ function loadPrefs(): { orientation: Orientation; zoom: number } {
   } catch {
     return { orientation: 'vertical', zoom: 0 };
   }
+}
+
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+
+/** Misst Text in der Blockschrift; ohne Canvas (Tests) wird geschätzt. */
+function measureBlockText(text: string): number {
+  if (measureCtx === undefined) {
+    try {
+      measureCtx = document.createElement('canvas').getContext('2d');
+    } catch {
+      measureCtx = null;
+    }
+    if (measureCtx) {
+      const family = getComputedStyle(document.body).fontFamily || 'Roboto, sans-serif';
+      measureCtx.font = `${BLOCK_FONT_PX}px ${family}`;
+    }
+  }
+  return measureCtx ? measureCtx.measureText(text).width : estimateTextWidth(text);
 }
 
 /** Aktuelle Uhrzeit, minütlich aktualisiert. */
@@ -198,8 +218,13 @@ export function FieldGrid(props: { highlightTeamId: string }) {
 
   const { orientation } = prefs;
   const vertical = orientation === 'vertical';
-  // Nur so weit verkleinern, dass jeder Block noch alle vier Zeilen zeigt.
-  const levels = zoomLevels(minPxPerMinute({ orientation, gameDurationMin: tournament.config.gameDurationMin }));
+  // Nur so weit verkleinern, dass jeder Block alle vier Zeilen und den längsten Teamnamen ganz zeigt.
+  const names = [...new Set(matches.flatMap((m) => [m.homeName, m.awayName]))];
+  const blockWidth = blockMinWidth(names, { withMarker: marker === 'logo', measure: measureBlockText });
+  const levels = zoomLevels(
+    minPxPerMinute({ orientation, gameDurationMin: tournament.config.gameDurationMin, blockWidthPx: blockWidth }),
+  );
+  const laneWidth = laneMinWidth(blockWidth);
   const zoom = clampZoom(prefs.zoom, levels);
   const ppm = levels[zoom]!;
   const start = tournament.config.start;
@@ -286,7 +311,14 @@ export function FieldGrid(props: { highlightTeamId: string }) {
                 key={c.id}
                 size="small"
                 label={c.name}
-                sx={{ bgcolor: c.color, color: contrastText(c.color), '@media print': { printColorAdjust: 'exact' } }}
+                sx={{
+                  bgcolor: c.color,
+                  color: contrastText(c.color),
+                  // Helle Vereinsfarben (z. B. Weiß) brauchen einen Rand, um sichtbar zu sein.
+                  border: 1,
+                  borderColor: isLightColor(c.color) ? 'text.secondary' : 'transparent',
+                  '@media print': { printColorAdjust: 'exact' },
+                }}
               />
             );
           })}
@@ -313,9 +345,9 @@ export function FieldGrid(props: { highlightTeamId: string }) {
               position: 'relative',
               ...(vertical
                 ? {
-                    gridTemplateColumns: `${AXIS_WIDTH}px repeat(${lanes.length}, minmax(${LANE_MIN_WIDTH_PX}px, 1fr))`,
+                    gridTemplateColumns: `${AXIS_WIDTH}px repeat(${lanes.length}, minmax(${laneWidth}px, 1fr))`,
                     gridTemplateRows: `${HEADER_HEIGHT}px ${length}px`,
-                    minWidth: AXIS_WIDTH + lanes.length * LANE_MIN_WIDTH_PX,
+                    minWidth: AXIS_WIDTH + lanes.length * laneWidth,
                   }
                 : {
                     gridTemplateColumns: `${LANE_HEADER_WIDTH}px ${length}px`,
