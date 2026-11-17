@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitWithin, imageFromClipboardData, LOGO_SIZE } from './logo';
+import { fitWithin, imageFromClipboardData, intrinsicSize, LOGO_SIZE } from './logo';
 
 describe('fitWithin', () => {
   it('verkleinert Querformat auf die Breite', () => {
@@ -40,5 +40,16 @@ describe('imageFromClipboardData', () => {
   it('ignoriert Text und leere Zwischenablagen', () => {
     expect(imageFromClipboardData(data([file('text/plain')]))).toBeNull();
     expect(imageFromClipboardData(null)).toBeNull();
+  });
+});
+
+describe('intrinsicSize', () => {
+  it('übernimmt eine bekannte Bildgröße', () => {
+    expect(intrinsicSize(400, 500)).toEqual({ width: 400, height: 500 });
+  });
+
+  it('rastert SVGs ohne Größenangabe (Firefox meldet 0 × 0) quadratisch', () => {
+    expect(intrinsicSize(0, 0)).toEqual({ width: LOGO_SIZE, height: LOGO_SIZE });
+    expect(intrinsicSize(300, 0)).toEqual({ width: LOGO_SIZE, height: LOGO_SIZE });
   });
 });

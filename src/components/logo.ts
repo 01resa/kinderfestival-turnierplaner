@@ -26,6 +26,15 @@ export function fitWithin(width: number, height: number, max: number): { width: 
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
+/**
+ * Eigengröße eines geladenen Bilds. SVGs nur mit `viewBox` (ohne width/height)
+ * melden in Firefox 0 × 0 – dann wird quadratisch gerastert; `drawImage` hält
+ * dabei das Seitenverhältnis des SVG ein (preserveAspectRatio „meet“).
+ */
+export function intrinsicSize(width: number, height: number): { width: number; height: number } {
+  return width > 0 && height > 0 ? { width, height } : { width: LOGO_SIZE, height: LOGO_SIZE };
+}
+
 function loadImage(blob: Blob): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(blob);
@@ -49,7 +58,8 @@ function loadImage(blob: Blob): Promise<HTMLImageElement> {
 export async function processLogo(blob: Blob): Promise<{ dataUrl: string; color: string | null }> {
   if (!blob.type.startsWith('image/')) throw new LogoError('invalid');
   const img = await loadImage(blob);
-  const { width, height } = fitWithin(img.naturalWidth || img.width, img.naturalHeight || img.height, LOGO_SIZE);
+  const natural = intrinsicSize(img.naturalWidth || img.width, img.naturalHeight || img.height);
+  const { width, height } = fitWithin(natural.width, natural.height, LOGO_SIZE);
   if (width === 0) throw new LogoError('invalid');
 
   const canvas = document.createElement('canvas');
