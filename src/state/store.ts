@@ -6,7 +6,7 @@ import { create } from 'zustand';
 import { createRepository, lastTournamentId, type TournamentRepository } from '../data';
 import { createTournament, newField, newId } from '../domain/factory';
 import { LIMITS } from '../domain/limits';
-import type { Field, Tournament, TournamentConfig } from '../domain/model';
+import type { ClubMarker, Field, Tournament, TournamentConfig } from '../domain/model';
 import { generateSchedule, scheduleInputKey, type SchedulerInput } from '../domain/scheduler';
 import { nextClubColor, renumberClubTeams, teamDisplayName } from '../domain/teams';
 import type { MessageKey, MessageParams } from '../i18n';
@@ -35,6 +35,10 @@ interface AppState {
   addClub(name: string): string;
   renameClub(id: string, name: string): void;
   setClubColor(id: string, color: string): void;
+  /** Setzt das Logo; eine übergebene Farbe (Hauptfarbe des Logos) wird Vereinsfarbe. */
+  setClubLogo(id: string, logo: string, color?: string | null): void;
+  removeClubLogo(id: string): void;
+  setClubMarker(mode: ClubMarker): void;
   removeClub(id: string): void;
   addTeam(clubId: string): void;
   renameTeam(id: string, customName: string): void;
@@ -147,6 +151,30 @@ export const useStore = create<AppState>()((set, get) => {
 
     setClubColor: (id, color) =>
       mutate((t) => ({ ...t, clubs: t.clubs.map((c) => (c.id === id ? { ...c, color } : c)) })),
+
+    setClubLogo: (id, logo, color) =>
+      mutate((t) => ({
+        ...t,
+        clubs: t.clubs.map((c) => (c.id === id ? { ...c, logo, ...(color ? { color } : {}) } : c)),
+      })),
+
+    removeClubLogo(id) {
+      const club = get().tournament.clubs.find((c) => c.id === id);
+      if (!club?.logo) return;
+      mutate(
+        (t) => ({
+          ...t,
+          clubs: t.clubs.map((c) => {
+            if (c.id !== id) return c;
+            const { logo: _logo, ...rest } = c;
+            return rest;
+          }),
+        }),
+        { message: 'undo.logoRemoved', params: { name: club.name } },
+      );
+    },
+
+    setClubMarker: (clubMarker) => mutate((t) => ({ ...t, display: { ...t.display, clubMarker } })),
 
     removeClub(id) {
       const club = get().tournament.clubs.find((c) => c.id === id);

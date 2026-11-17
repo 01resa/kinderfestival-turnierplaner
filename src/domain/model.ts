@@ -10,6 +10,9 @@ import { z } from 'zod';
 
 export const SCHEMA_VERSION = 1 as const;
 
+/** Höchstlänge eines Logos als Data-URL (Zeichen). */
+export const LOGO_MAX_LENGTH = 200_000;
+
 const id = z.string().min(1).max(64).describe('Stabile, eindeutige ID (z. B. UUID)');
 
 /** Lokale Datum/Uhrzeit ohne Zeitzone: `YYYY-MM-DDTHH:mm`. */
@@ -38,6 +41,12 @@ export const clubSchema = z
     name: z.string().trim().min(1).max(80),
     /** Farbe für die grafische Darstellung, Hex `#rrggbb`. */
     color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+    /** Optionales Vereinslogo, verkleinert (≤ 128 px) als PNG/WebP-Data-URL. */
+    logo: z
+      .string()
+      .max(LOGO_MAX_LENGTH)
+      .regex(/^data:image\/(png|webp);base64,[A-Za-z0-9+/]+=*$/, 'PNG- oder WebP-Data-URL erwartet')
+      .optional(),
   })
   .describe('Verein');
 
@@ -110,6 +119,20 @@ export const scheduleSchema = z
   })
   .describe('Berechneter Spielplan');
 
+export const clubMarkerSchema = z
+  .enum(['color', 'logo'])
+  .describe('Vereinskennzeichnung in Spieltabelle und Feldübersicht: Farbpunkt oder Logo');
+
+/**
+ * Darstellungsoptionen. Bewusst nicht Teil von `config`, damit eine Änderung
+ * den Spielplan nicht als veraltet markiert.
+ */
+export const displaySchema = z
+  .object({
+    clubMarker: clubMarkerSchema,
+  })
+  .describe('Darstellungsoptionen');
+
 export const tournamentSchema = z
   .object({
     schemaVersion: z.literal(SCHEMA_VERSION),
@@ -120,6 +143,7 @@ export const tournamentSchema = z
     fields: z.array(fieldSchema).min(1),
     config: configSchema,
     schedule: scheduleSchema.nullable(),
+    display: displaySchema.optional(),
     createdAt: z.string(),
     updatedAt: z.string(),
   })
@@ -142,4 +166,6 @@ export type Match = z.infer<typeof matchSchema>;
 export type Bye = z.infer<typeof byeSchema>;
 export type TeamStats = z.infer<typeof teamStatsSchema>;
 export type Schedule = z.infer<typeof scheduleSchema>;
+export type ClubMarker = z.infer<typeof clubMarkerSchema>;
+export type Display = z.infer<typeof displaySchema>;
 export type Tournament = z.infer<typeof tournamentSchema>;
