@@ -25,12 +25,13 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import { isLightColor, normalizeHex } from '../../domain/color';
+import { normalizeHex } from '../../domain/color';
 import type { Club, Team } from '../../domain/model';
 import { LIMITS } from '../../domain/limits';
 import { CLUB_COLORS, teamDisplayName, teamsOfClub } from '../../domain/teams';
 import { t } from '../../i18n';
 import { useStore } from '../../state/store';
+import { outlineShadowSx, outlineSx } from '../clubColorSx';
 import { DraftTextField, EmptyState } from '../common';
 import { canReadClipboard, imageFromClipboardData, LOGO_ACCEPT, LogoError, processLogo, readClipboardImage } from '../logo';
 import { pickFile } from '../share';
@@ -170,16 +171,7 @@ function ColorMenu(props: { club: Club; anchor: HTMLElement | null; onClose: () 
             }}
             sx={{ p: 0, minHeight: 44, justifyContent: 'center', borderRadius: 2 }}
           >
-            <Box
-              sx={{
-                width: 30,
-                height: 30,
-                borderRadius: '50%',
-                bgcolor: color,
-                border: 1,
-                borderColor: isLightColor(color) ? 'text.secondary' : 'transparent',
-              }}
-            />
+            <Box sx={[{ width: 30, height: 30, boxSizing: 'border-box', borderRadius: '50%', bgcolor: color }, ...outlineSx(color)]} />
           </MenuItem>
         ))}
       </Box>
@@ -361,7 +353,7 @@ function ClubCard(props: { club: Club; onRenameTeam: (team: Team) => void }) {
               aria-haspopup="menu"
               onClick={(e) => setColorAnchor(e.currentTarget)}
             >
-              <PaletteIcon sx={{ color: club.color, ...(isLightColor(club.color) ? { filter: 'drop-shadow(0 0 1px rgba(0,0,0,.8))' } : {}) }} />
+              <PaletteIcon sx={[{ color: club.color }, ...outlineShadowSx(club.color)]} />
             </IconButton>
           </Tooltip>
           <Tooltip title={t('clubs.logo', { name: club.name })}>

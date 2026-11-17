@@ -16,11 +16,12 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import { contrastText, isLightColor } from '../../domain/color';
+import { contrastText } from '../../domain/color';
 import type { ClubMarker as ClubMarkerMode } from '../../domain/model';
 import { addMinutes, diffMinutes, nowLocal, timeOf } from '../../domain/time';
 import { t } from '../../i18n';
 import { ClubMarker, ClubMarkerToggle, markerLogo, useClubMarkerMode } from '../ClubMarker';
+import { outlineSx } from '../clubColorSx';
 import { SectionTitle } from '../common';
 import {
   blockMinWidth,
@@ -311,14 +312,11 @@ export function FieldGrid(props: { highlightTeamId: string }) {
                 key={c.id}
                 size="small"
                 label={c.name}
-                sx={{
-                  bgcolor: c.color,
-                  color: contrastText(c.color),
-                  // Helle Vereinsfarben (z. B. Weiß) brauchen einen Rand, um sichtbar zu sein.
-                  border: 1,
-                  borderColor: isLightColor(c.color) ? 'text.secondary' : 'transparent',
-                  '@media print': { printColorAdjust: 'exact' },
-                }}
+                sx={[
+                  { bgcolor: c.color, color: contrastText(c.color), '@media print': { printColorAdjust: 'exact' } },
+                  // Kaum sichtbare Farben (Weiß hell, Schwarz dunkel) bekommen einen Rand.
+                  ...outlineSx(c.color),
+                ]}
               />
             );
           })}
