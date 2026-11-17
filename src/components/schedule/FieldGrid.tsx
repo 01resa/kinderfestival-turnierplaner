@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import RepeatIcon from '@mui/icons-material/Repeat';
 import StayCurrentLandscapeIcon from '@mui/icons-material/StayCurrentLandscape';
 import StayCurrentPortraitIcon from '@mui/icons-material/StayCurrentPortrait';
@@ -16,23 +16,40 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import { contrastText } from '../../domain/color';
+import type { ClubMarker as ClubMarkerMode } from '../../domain/model';
 import { addMinutes, diffMinutes, nowLocal, timeOf } from '../../domain/time';
 import { t } from '../../i18n';
+import { ClubMarker, ClubMarkerToggle, markerLogo, useClubMarkerMode } from '../ClubMarker';
 import { SectionTitle } from '../common';
+import {
+  BLOCK_FONT_PX,
+  BLOCK_LINE_PX,
+  BLOCK_LINES,
+  clampZoom,
+  HORIZONTAL_LANE_PX,
+  LANE_MIN_WIDTH_PX,
+  minPxPerMinute,
+  tickStep as tickStepFor,
+  zoomLevels,
+  type Orientation,
+} from './gridLayout';
 import { useScheduleView, type MatchView } from './useScheduleView';
 
-type Orientation = 'vertical' | 'horizontal';
-const ZOOM_LEVELS = [2, 3, 4, 6, 8] as const; // Pixel pro Minute
-const AXIS = 48; // Breite/Höhe der Zeitachse
-const LANE_MIN = 140; // Mindestbreite einer Feld-Bahn im Querformat
+const AXIS_WIDTH = 64; // Breite der Zeitachse im Hochformat
+const AXIS_HEIGHT = 40; // Höhe der Zeitachse im Querformat
+const HEADER_HEIGHT = 44; // Höhe der Feld-Köpfe im Hochformat
+const LANE_HEADER_WIDTH = 120; // Breite der Feld-Köpfe im Querformat
+const LOGO_BORDER = 4; // Rahmenstärke im Logo-Modus
+const FALLBACK_COLOR = '#616161';
 const PREF_KEY = 'kft:grid';
 
 function loadPrefs(): { orientation: Orientation; zoom: number } {
   try {
     const raw = JSON.parse(localStorage.getItem(PREF_KEY) ?? '{}') as Partial<{ orientation: Orientation; zoom: number }>;
-    return { orientation: raw.orientation === 'horizontal' ? 'horizontal' : 'vertical', zoom: Number.isInteger(raw.zoom) ? Number(raw.zoom) : 2 };
+    return { orientation: raw.orientation === 'horizontal' ? 'horizontal' : 'vertical', zoom: Number.isInteger(raw.zoom) ? Number(raw.zoom) : 0 };
   } catch {
-    return { orientation: 'vertical', zoom: 2 };
+    return { orientation: 'vertical', zoom: 0 };
   }
 }
 
@@ -46,56 +63,117 @@ function useNow(): string {
   return now;
 }
 
-function blockBackground(m: MatchView) {
-  const a = m.homeClub?.color ?? '#616161';
-  const b = m.awayClub?.color ?? '#616161';
-  return a === b ? a : `linear-gradient(135deg, ${a} 0 50%, ${b} 50% 100%)`;
+/** Eine Textzeile im Spielblock; zu lange Namen enden mit „…“. */
+function BlockLine(props: { children: ReactNode; color?: string; bold?: boolean; testId?: string }) {
+  return (
+    <Box
+      data-testid={props.testId}
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 0.5,
+        minWidth: 0,
+        color: props.color,
+        fontWeight: props.bold ? 600 : 400,
+        '& > .line-text': { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+      }}
+    >
+      {props.children}
+    </Box>
+  );
 }
 
-function MatchBlock(props: { m: MatchView; style: CSSProperties; dimmed: boolean; compact: boolean }) {
+/**
+ * Spielblock mit vier Zeilen: Uhrzeit, Team 1, „–“, Team 2.
+ * Farbmodus: Hintergrund oben/unten in den Vereinsfarben geteilt.
+ * Logomodus: neutraler Hintergrund, nur der Rahmen oben/unten geteilt, Logos vor den Namen.
+ */
+function MatchBlock(props: { m: MatchView; style: CSSProperties; dimmed: boolean; marker: ClubMarkerMode }) {
   const { m } = props;
   const conflict = m.derby || m.meeting > 1;
   const label = t('grid.matchLabel', { time: timeOf(m.start), field: m.fieldName, home: m.homeName, away: m.awayName });
   const flags = [m.derby && t('schedule.flag.derby.long'), m.meeting > 1 && t('schedule.flag.repeat.long', { n: m.meeting })]
     .filter(Boolean)
     .join('. ');
+  const home = m.homeClub?.color ?? FALLBACK_COLOR;
+  const away = m.awayClub?.color ?? FALLBACK_COLOR;
+  const logoMode = props.marker === 'logo';
+  const homeText = logoMode ? undefined : contrastText(home);
+  const awayText = logoMode ? undefined : contrastText(away);
+  const printExact = { printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' } as const;
+  const half = (color: string, top: boolean) =>
+    ({
+      content: '""',
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      ...(top ? { top: 0, bottom: '50%' } : { top: '50%', bottom: 0 }),
+      border: `${LOGO_BORDER}px solid ${color}`,
+      ...(top
+        ? { borderBottom: 'none', borderTopLeftRadius: 'inherit', borderTopRightRadius: 'inherit' }
+        : { borderTop: 'none', borderBottomLeftRadius: 'inherit', borderBottomRightRadius: 'inherit' }),
+      pointerEvents: 'none',
+      ...printExact,
+    }) as const;
+
   return (
     <Tooltip title={flags ? `${label}. ${flags}` : label}>
       <Box
         role="listitem"
         tabIndex={0}
         aria-label={flags ? `${label}. ${flags}` : label}
+        className="match-block"
+        data-marker={props.marker}
         sx={{
           position: 'absolute',
           ...props.style,
           boxSizing: 'border-box',
-          borderRadius: 2,
-          background: blockBackground(m),
-          color: '#fff',
-          px: 0.75,
-          py: 0.25,
+          borderRadius: 1, // 12 px – halb so rund wie zuvor, damit die Uhrzeit frei bleibt
+          display: 'grid',
+          gridTemplateRows: `repeat(${BLOCK_LINES}, minmax(0, 1fr))`,
+          px: 1,
+          py: logoMode ? `${LOGO_BORDER}px` : 0,
           overflow: 'hidden',
-          fontSize: '0.75rem',
-          lineHeight: 1.25,
+          fontSize: `${BLOCK_FONT_PX / 16}rem`,
+          lineHeight: `${BLOCK_LINE_PX}px`,
           opacity: props.dimmed ? 0.3 : 1,
           outline: conflict ? '3px solid' : 'none',
           outlineColor: m.derby ? 'warning.main' : 'error.main',
           outlineOffset: conflict ? '-3px' : 0,
           boxShadow: 1,
-          textShadow: '0 1px 2px rgba(0,0,0,.6)',
           cursor: 'default',
+          ...(logoMode
+            ? {
+                bgcolor: 'background.paper',
+                color: 'text.primary',
+                '&::before': half(home, true),
+                '&::after': half(away, false),
+              }
+            : { background: `linear-gradient(180deg, ${home} 0 50%, ${away} 50% 100%)` }),
           '&:focus-visible': { outline: '3px solid', outlineColor: 'primary.main', outlineOffset: 2, zIndex: 3 },
-          '@media print': { printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' },
+          '@media print': printExact,
         }}
       >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, fontWeight: 500 }}>
-          {timeOf(m.start)}
+        <BlockLine color={homeText} bold>
+          <span className="line-text" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {timeOf(m.start)}
+          </span>
           {m.derby && <WarningAmberIcon sx={{ fontSize: 14 }} aria-hidden />}
           {m.meeting > 1 && <RepeatIcon sx={{ fontSize: 14 }} aria-hidden />}
-        </Box>
-        <Box sx={{ whiteSpace: props.compact ? 'nowrap' : 'normal', textOverflow: 'ellipsis', overflow: 'hidden' }}>
-          {m.homeName} – {m.awayName}
-        </Box>
+        </BlockLine>
+        <BlockLine color={homeText} testId="block-home">
+          {logoMode && <ClubMarker club={m.homeClub} mode={props.marker} />}
+          <span className="line-text">{m.homeName}</span>
+        </BlockLine>
+        <BlockLine color={awayText}>
+          <span className="line-text" aria-hidden>
+            –
+          </span>
+        </BlockLine>
+        <BlockLine color={awayText} testId="block-away">
+          {logoMode && <ClubMarker club={m.awayClub} mode={props.marker} />}
+          <span className="line-text">{m.awayName}</span>
+        </BlockLine>
       </Box>
     </Tooltip>
   );
@@ -104,6 +182,7 @@ function MatchBlock(props: { m: MatchView; style: CSSProperties; dimmed: boolean
 /** Unten: grafische Übersicht – pro Feld eine Bahn, Zeit als Achse. */
 export function FieldGrid(props: { highlightTeamId: string }) {
   const { schedule, matches, tournament } = useScheduleView();
+  const { mode: marker } = useClubMarkerMode();
   const [prefs, setPrefs] = useState(loadPrefs);
   const now = useNow();
 
@@ -118,8 +197,11 @@ export function FieldGrid(props: { highlightTeamId: string }) {
   if (!schedule || matches.length === 0) return null;
 
   const { orientation } = prefs;
-  const ppm = ZOOM_LEVELS[Math.min(Math.max(prefs.zoom, 0), ZOOM_LEVELS.length - 1)]!;
   const vertical = orientation === 'vertical';
+  // Nur so weit verkleinern, dass jeder Block noch alle vier Zeilen zeigt.
+  const levels = zoomLevels(minPxPerMinute({ orientation, gameDurationMin: tournament.config.gameDurationMin }));
+  const zoom = clampZoom(prefs.zoom, levels);
+  const ppm = levels[zoom]!;
   const start = tournament.config.start;
   const end = schedule.summary.end ?? start;
   const total = diffMinutes(start, end) + 5;
@@ -133,13 +215,12 @@ export function FieldGrid(props: { highlightTeamId: string }) {
   const nowOffset = diffMinutes(start, now);
   const showNow = now.slice(0, 10) === start.slice(0, 10) && nowOffset >= -5 && nowOffset <= total;
 
-  // Achsenbeschriftung alle 15 Minuten (bei hohem Zoom alle 5)
-  const tickStep = ppm >= 6 ? 5 : ppm >= 3 ? 10 : 15;
+  const tickStep = tickStepFor(ppm, orientation);
   const ticks: number[] = [];
   for (let m = 0; m <= total; m += tickStep) ticks.push(m);
 
   const clubsInPlan = tournament.clubs.filter((c) => tournament.teams.some((tm) => tm.clubId === c.id));
-  const laneSize = `minmax(${vertical ? 0 : 40}px, 1fr)`;
+  const setZoom = (next: number) => setPrefs((p) => ({ ...p, zoom: clampZoom(next, levels) }));
 
   return (
     <Card component="section" aria-labelledby="grid-heading">
@@ -148,14 +229,11 @@ export function FieldGrid(props: { highlightTeamId: string }) {
           id="grid-heading"
           icon={<ViewWeekIcon />}
           actions={
-            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }} className="no-print">
+            <Stack direction="row" useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 0.5 }} className="no-print">
+              <ClubMarkerToggle />
               <Tooltip title={t('grid.zoomOut')}>
                 <span>
-                  <IconButton
-                    aria-label={t('grid.zoomOut')}
-                    disabled={prefs.zoom <= 0}
-                    onClick={() => setPrefs((p) => ({ ...p, zoom: p.zoom - 1 }))}
-                  >
+                  <IconButton aria-label={t('grid.zoomOut')} disabled={zoom <= 0} onClick={() => setZoom(zoom - 1)}>
                     <ZoomOutIcon />
                   </IconButton>
                 </span>
@@ -164,8 +242,8 @@ export function FieldGrid(props: { highlightTeamId: string }) {
                 <span>
                   <IconButton
                     aria-label={t('grid.zoomIn')}
-                    disabled={prefs.zoom >= ZOOM_LEVELS.length - 1}
-                    onClick={() => setPrefs((p) => ({ ...p, zoom: p.zoom + 1 }))}
+                    disabled={zoom >= levels.length - 1}
+                    onClick={() => setZoom(zoom + 1)}
                   >
                     <ZoomInIcon />
                   </IconButton>
@@ -192,17 +270,29 @@ export function FieldGrid(props: { highlightTeamId: string }) {
         </SectionTitle>
 
         <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 0.75, mb: 1.5 }} aria-label={t('grid.legend')}>
-          {clubsInPlan.map((c) => (
-            <Chip
-              key={c.id}
-              size="small"
-              label={c.name}
-              sx={{ bgcolor: c.color, color: '#fff', '@media print': { printColorAdjust: 'exact' } }}
-            />
-          ))}
+          {clubsInPlan.map((c) => {
+            const logo = markerLogo(c, marker);
+            return logo ? (
+              <Chip
+                key={c.id}
+                size="small"
+                variant="outlined"
+                icon={<ClubMarker club={c} mode={marker} />}
+                label={c.name}
+                sx={{ borderColor: c.color, borderWidth: 2, '@media print': { printColorAdjust: 'exact' } }}
+              />
+            ) : (
+              <Chip
+                key={c.id}
+                size="small"
+                label={c.name}
+                sx={{ bgcolor: c.color, color: contrastText(c.color), '@media print': { printColorAdjust: 'exact' } }}
+              />
+            );
+          })}
         </Stack>
 
-        {/* Scrollbereich: Im Querformat darf die Grafik in sich scrollen, die Seite selbst nicht. */}
+        {/* Scrollbereich: Die Grafik darf in sich scrollen, die Seite selbst nicht. */}
         <Box
           sx={{
             overflow: 'auto',
@@ -223,12 +313,13 @@ export function FieldGrid(props: { highlightTeamId: string }) {
               position: 'relative',
               ...(vertical
                 ? {
-                    gridTemplateColumns: `${AXIS}px repeat(${lanes.length}, ${laneSize})`,
-                    gridTemplateRows: `40px ${length}px`,
+                    gridTemplateColumns: `${AXIS_WIDTH}px repeat(${lanes.length}, minmax(${LANE_MIN_WIDTH_PX}px, 1fr))`,
+                    gridTemplateRows: `${HEADER_HEIGHT}px ${length}px`,
+                    minWidth: AXIS_WIDTH + lanes.length * LANE_MIN_WIDTH_PX,
                   }
                 : {
-                    gridTemplateColumns: `120px ${length}px`,
-                    gridTemplateRows: `${AXIS / 1.5}px repeat(${lanes.length}, ${Math.max(40, ppm * 12)}px)`,
+                    gridTemplateColumns: `${LANE_HEADER_WIDTH}px ${length}px`,
+                    gridTemplateRows: `${AXIS_HEIGHT}px repeat(${lanes.length}, ${HORIZONTAL_LANE_PX}px)`,
                     width: 'max-content',
                     minWidth: '100%',
                   }),
@@ -270,6 +361,7 @@ export function FieldGrid(props: { highlightTeamId: string }) {
             {/* Zeitachse */}
             <Box
               aria-hidden
+              className="grid-axis"
               sx={{
                 position: 'sticky',
                 ...(vertical ? { left: 0, gridColumn: 1, gridRow: 2 } : { top: 0, gridColumn: 2, gridRow: 1 }),
@@ -277,20 +369,28 @@ export function FieldGrid(props: { highlightTeamId: string }) {
                 bgcolor: 'surfaceContainerHigh',
               }}
             >
-              {ticks.map((m) => (
-                <Typography
-                  key={m}
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{
-                    position: 'absolute',
-                    ...(vertical ? { top: m * ppm - 8, right: 6 } : { left: m * ppm + 4, top: 6 }),
-                    fontVariantNumeric: 'tabular-nums',
-                  }}
-                >
-                  {timeOf(addMinutes(start, m))}
-                </Typography>
-              ))}
+              {ticks.map((m) => {
+                const time = timeOf(addMinutes(start, m));
+                return (
+                  <Typography
+                    key={m}
+                    variant="body2"
+                    color={time.endsWith(':00') ? 'text.primary' : 'text.secondary'}
+                    sx={{
+                      position: 'absolute',
+                      ...(vertical
+                        ? { top: Math.max(0, m * ppm - 10), right: 8 }
+                        : { left: m * ppm + 4, top: (AXIS_HEIGHT - 20) / 2 }),
+                      fontVariantNumeric: 'tabular-nums',
+                      fontWeight: time.endsWith(':00') ? 600 : 400,
+                      lineHeight: '20px',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {time}
+                  </Typography>
+                );
+              })}
             </Box>
 
             {/* Bahnen mit Spielen */}
@@ -313,15 +413,15 @@ export function FieldGrid(props: { highlightTeamId: string }) {
                   .filter((m) => m.fieldId === lane.id)
                   .map((m) => {
                     const offset = diffMinutes(start, m.start) * ppm;
-                    const size = Math.max(diffMinutes(m.start, m.end) * ppm, 18);
+                    const size = diffMinutes(m.start, m.end) * ppm;
                     const style: CSSProperties = vertical
                       ? { top: offset, height: size, left: 4, right: 4 }
-                      : { left: offset, width: Math.max(size, LANE_MIN / 2), top: 4, bottom: 4 };
+                      : { left: offset, width: size, top: 4, bottom: 4 };
                     const dimmed =
                       !!props.highlightTeamId &&
                       m.homeTeamId !== props.highlightTeamId &&
                       m.awayTeamId !== props.highlightTeamId;
-                    return <MatchBlock key={m.id} m={m} style={style} dimmed={dimmed} compact={size < 36} />;
+                    return <MatchBlock key={m.id} m={m} style={style} dimmed={dimmed} marker={marker} />;
                   })}
               </Box>
             ))}
@@ -337,8 +437,8 @@ export function FieldGrid(props: { highlightTeamId: string }) {
                   pointerEvents: 'none',
                   bgcolor: 'error.main',
                   ...(vertical
-                    ? { left: AXIS, right: 0, height: 2, top: 40 + nowOffset * ppm }
-                    : { top: AXIS / 1.5, bottom: 0, width: 2, left: 120 + nowOffset * ppm }),
+                    ? { left: AXIS_WIDTH, right: 0, height: 2, top: HEADER_HEIGHT + nowOffset * ppm }
+                    : { top: AXIS_HEIGHT, bottom: 0, width: 2, left: LANE_HEADER_WIDTH + nowOffset * ppm }),
                 }}
               >
                 <Box
