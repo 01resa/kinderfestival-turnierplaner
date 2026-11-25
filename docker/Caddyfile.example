@@ -1,0 +1,23 @@
+# Beispiel für einen vorhandenen Caddy (v2). Subdomain anpassen und genau EIN
+# reverse_proxy-Ziel aktiv lassen. TLS-Zertifikate holt Caddy automatisch.
+
+turnier.example.de {
+	# HSTS nur hier, nicht in nginx. Bewusst ohne includeSubDomains und ohne preload.
+	header Strict-Transport-Security "max-age=31536000"
+
+	# Variante „Caddy in Docker“ (gemeinsames Netz PROXY_NETWORK):
+	reverse_proxy kinderfestival-turnierplaner:8080
+
+	# Variante „Caddy auf dem Host“ (APP_BIND=127.0.0.1):
+	# reverse_proxy 127.0.0.1:8080
+
+	# Variante „Caddy im Internet, App hinter VPN-Gateway“ (APP_BIND=10.x-IP des App-Servers):
+	# reverse_proxy 10.x.x.x:8080
+
+	# Zugriffslog mit 7 Tagen Aufbewahrung (nginx selbst loggt nicht).
+	log {
+		output file /var/log/caddy/turnier.log {
+			roll_keep_for 168h
+		}
+	}
+}

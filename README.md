@@ -178,17 +178,133 @@ docker compose down        # stoppen
 ```
 
 Der Build ist mehrstufig: `node:22-alpine` installiert, **führt die Tests aus** und baut;
-`nginx:1.27-alpine` liefert nur das statische `dist/` aus (SPA-Fallback, Langzeit-Cache für
-gehashte Assets, kein Cache für `index.html`/Service Worker, `/healthz` für Healthchecks).
+`nginxinc/nginx-unprivileged` (nginx stable, ohne root) liefert nur das statische `dist/` aus
+(SPA-Fallback, Langzeit-Cache für gehashte Assets, kein Cache für `index.html`/Service Worker,
+`/healthz` für Healthchecks). Beide Basis-Images sind auf Version und Digest festgelegt;
+Dependabot schlägt Updates als PR vor (`.github/dependabot.yml`).
 
-| Variable     | Wo             | Standard | Bedeutung                                   |
-| ------------ | -------------- | -------- | ------------------------------------------- |
-| `APP_PORT`   | `.env`/Shell   | `8080`   | Port auf dem Host                           |
-| `NGINX_PORT` | `compose.yaml` | `8080`   | Port im Container (Mapping ggf. mit ändern) |
+Der Container ist gehärtet: nginx läuft als UID 101, `cap_drop: [ALL]`, schreibgeschütztes
+Dateisystem mit `no-new-privileges`, begrenzt auf 64 MB Speicher, 0,5 CPU und 64 Prozesse.
+Docker-Logs rotieren nach Größe (3 × 1 MB). nginx schreibt kein Zugriffslog, setzt
+Sicherheits-Header (CSP, Permissions-Policy, COOP, `X-Robots-Tag: noindex` u. a.) und
+verrät keine Versionsnummer.
+
+| Variable          | Wo             | Standard                  | Bedeutung                                                    |
+| ----------------- | -------------- | ------------------------- | ------------------------------------------------------------ |
+| `APP_PORT`        | `.env`/Shell   | `8080`                    | Port auf dem Host                                            |
+| `APP_BIND`        | `.env`/Shell   | `127.0.0.1`               | Adresse für den Port; bei VPN-Variante die 10.x-IP           |
+| `CSP_HEADER`      | `.env`/Shell   | `Content-Security-Policy` | zum Testen `Content-Security-Policy-Report-Only`             |
+| `PROXY_NETWORK`   | `.env`/Shell   | `caddy`                   | externes Docker-Netz (Variante „Caddy in Docker“)            |
+| `COMPOSE_FILE`    | `.env`/Shell   | –                         | `compose.yaml:compose.caddy-docker.yaml` für Caddy in Docker |
+| `PROXY_SOURCE_IP` | `.env`         | –                         | erlaubte Quell-IP (nur `docker/docker-user-firewall.sh`)     |
+| `NGINX_PORT`      | `compose.yaml` | `8080`                    | Port im Container (Mapping ggf. mit ändern)                  |
 
 > **Hinweis HTTPS:** Service Worker und Installation funktionieren nur über HTTPS oder
-> `localhost`. Für den Betrieb im Netz einen Reverse-Proxy mit TLS (z. B. Traefik, Caddy)
-> vor den Container setzen.
+> `localhost`. Für den Betrieb im Netz Caddy davorsetzen (nächster Abschnitt).
+
+### Betrieb hinter Caddy
+
+Die App läuft unter einer eigenen Subdomain, z. B. `turnier.example.de`. Caddy beendet TLS,
+setzt HSTS und loggt; der Container ist nur für Caddy erreichbar. Einrichtung von Caddy
+selbst, Zertifikate und DNS beim Anbieter sind nicht Teil dieses Projekts.
+
+**DNS:** A- (und ggf. AAAA-)Eintrag der Subdomain auf die öffentliche IP des **Caddy-Hosts**,
+nicht auf den App-Server.
+
+**Caddy:** Vorlage in [`docker/Caddyfile.example`](docker/Caddyfile.example): `reverse_proxy`
+je Variante, `Strict-Transport-Security: max-age=31536000` (bewusst ohne `includeSubDomains`)
+und Zugriffslog mit 7 Tagen Aufbewahrung (`roll_keep_for 168h`).
+
+#### Variante A: Caddy in Docker
+
+Die App veröffentlicht keinen Port, sondern hängt im externen Docker-Netz von Caddy
+(Docker Compose ≥ 2.24).
+
+```bash
+# .env
+PROXY_NETWORK=caddy        # Netz, in dem Caddy hängt (muss existieren)
+COMPOSE_FILE=compose.yaml:compose.caddy-docker.yaml
+
+docker compose up -d --build
+docker port kinderfestival-turnierplaner   # muss leer sein
+```
+
+Caddy: `reverse_proxy kinderfestival-turnierplaner:8080`.
+
+#### Variante B: Caddy auf dem Host
+
+Der Port ist nur an `127.0.0.1` gebunden (Standard, `APP_BIND=127.0.0.1`).
+
+```bash
+docker compose up -d --build
+```
+
+Caddy: `reverse_proxy 127.0.0.1:8080`.
+
+#### Variante C: Caddy im Internet, App hinter VPN-Gateway
+
+Caddy steht im Internet und ist per VPN mit einem privaten Netz verbunden; der Tunnel endet
+an einem Gateway. Die App läuft dort auf einem Server mit 10.x-IP.
+
+1. `.env` auf dem App-Server:
+
+   ```bash
+   APP_BIND=10.0.0.5          # IPv4 des App-Servers im privaten Netz
+   PROXY_SOURCE_IP=10.0.0.1   # siehe Schritt 3
+   ```
+
+2. `docker compose up -d --build`
+3. **Quell-IP ermitteln:** Mit welcher Adresse Caddys Anfragen ankommen, hängt vom Gateway ab
+   (LAN-IP des Gateways bei NAT, sonst Caddys VPN-IP). Einmal prüfen, während die Seite über
+   Caddy aufgerufen wird:
+   `sudo tcpdump -n -i <lan-interface> tcp port 8080`
+4. **Firewall:** Docker umgeht für veröffentlichte Ports die normale Host-Firewall. Die Regel
+   muss daher in die Kette `DOCKER-USER`:
+
+   ```bash
+   sudo docker/docker-user-firewall.sh           # setzen (idempotent)
+   sudo docker/docker-user-firewall.sh --check   # prüfen
+   ```
+
+   Die Regel verwirft alles auf `APP_BIND:APP_PORT`, was nicht von `PROXY_SOURCE_IP` kommt.
+   Sie überlebt keinen Neustart; dauerhaft z. B. per systemd-Unit:
+
+   ```ini
+   # /etc/systemd/system/kinderfestival-firewall.service
+   [Unit]
+   Description=DOCKER-USER-Regel für den Kinderfestival-Turnierplaner
+   After=docker.service
+   Requires=docker.service
+
+   [Service]
+   Type=oneshot
+   ExecStart=/opt/kinderfestival-turnierplaner/docker/docker-user-firewall.sh
+   RemainAfterExit=yes
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+   `sudo systemctl enable --now kinderfestival-firewall` (Pfad anpassen).
+
+5. Caddy: `reverse_proxy 10.0.0.5:8080`.
+
+> **Restrisiko:** Zwischen Gateway und App-Server läuft HTTP unverschlüsselt im privaten Netz.
+> Das Netz muss dafür vertrauenswürdig sein. Auf dem Server liegen keine Turnierdaten (die
+> bleiben im Browser), übertragen wird nur die App selbst.
+
+#### Prüfen
+
+```bash
+docker/check-deployment.sh http://localhost:8080        # direkt (Variante B; bei C die 10.x-IP)
+docker/check-deployment.sh https://turnier.example.de   # über Caddy, prüft zusätzlich HSTS
+```
+
+Das Skript prüft Sicherheits-Header, Cache-Regeln und Versionsfreiheit an `/`, einer
+SPA-Route, Manifest, Service Worker und einer Datei unter `/assets/`.
+
+**CSP testen:** Vor Änderungen an der App, die neue Quellen brauchen, `CSP_HEADER=Content-Security-Policy-Report-Only`
+setzen, Container neu starten und die Browser-Konsole auf CSP-Meldungen prüfen; danach zurückstellen.
 
 ## Lizenz
 
