@@ -1,7 +1,10 @@
 # syntax=docker/dockerfile:1
 
+# Basis-Images sind auf Version und Digest festgelegt; Dependabot schlägt Updates als PR vor
+# (.github/dependabot.yml).
+
 # ---- Stage 1: Build -------------------------------------------------------
-FROM node:22-alpine AS build
+FROM node:22.23.5-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS build
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -12,12 +15,18 @@ COPY . .
 RUN npm test && npm run build
 
 # ---- Stage 2: Auslieferung ------------------------------------------------
-FROM nginx:1.27-alpine AS runtime
+# nginx stable ohne root: Master und Worker laufen als UID 101, PID-Datei und
+# Temp-Verzeichnisse liegen unter /tmp, gelauscht wird auf 8080.
+FROM nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03 AS runtime
 
 # Port im Container (per compose.yaml über APP_PORT nach außen gemappt)
 ENV NGINX_PORT=8080
+# Name des CSP-Headers; zum Testen Content-Security-Policy-Report-Only setzen.
+ENV CSP_HEADER=Content-Security-Policy
 
-# Default-Site des Images entfernen, eigene Konfiguration als Template einspielen
+# Default-Site des Images entfernen (conf.d gehört im Image UID 101), eigene
+# Konfiguration als Template einspielen. Template und App gehören root und sind
+# für nginx nur lesbar.
 RUN rm -f /etc/nginx/conf.d/default.conf
 COPY docker/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html

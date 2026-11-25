@@ -1,4 +1,4 @@
-# Wird beim Containerstart von envsubst verarbeitet (${NGINX_PORT}).
+# Wird beim Containerstart von envsubst verarbeitet (${NGINX_PORT}, ${CSP_HEADER}).
 # Liegt in conf.d und damit im http-Kontext.
 
 # Gehashte Build-Artefakte dauerhaft cachen, alles andere (index.html,
@@ -8,6 +8,9 @@ map $uri $cache_control {
     default     "no-cache";
 }
 
+# Keine Versionsnummer in Server-Header und Fehlerseiten.
+server_tokens off;
+
 server {
     listen       ${NGINX_PORT};
     listen       [::]:${NGINX_PORT};
@@ -15,14 +18,29 @@ server {
     root         /usr/share/nginx/html;
     index        index.html;
 
+    # Kein Zugriffslog (Caddy loggt bereits); Fehlerlog nur für kritische Fehler.
+    access_log   off;
+    error_log    /dev/stderr crit;
+
     gzip on;
     gzip_types text/css application/javascript application/json application/manifest+json image/svg+xml;
     gzip_min_length 1024;
 
-    add_header Cache-Control           $cache_control always;
-    add_header X-Content-Type-Options  "nosniff" always;
-    add_header Referrer-Policy         "strict-origin-when-cross-origin" always;
-    add_header X-Frame-Options         "DENY" always;
+    # ACHTUNG: Alle Header stehen hier auf server-Ebene. Ein add_header in einem
+    # location-Block würde dort ALLE folgenden Header abschalten (nginx erbt
+    # add_header nur, wenn die Ebene selbst keins setzt) – daher keins verwenden.
+    # HSTS setzt bewusst Caddy, nicht nginx.
+    add_header Cache-Control                $cache_control always;
+    add_header X-Content-Type-Options       "nosniff" always;
+    add_header Referrer-Policy              "strict-origin-when-cross-origin" always;
+    add_header X-Frame-Options              "DENY" always;
+    add_header Cross-Origin-Opener-Policy   "same-origin" always;
+    add_header X-Robots-Tag                 "noindex" always;
+    # Zwischenablage bleibt erlaubt (Logo einfügen), Teilen ebenso („Als Bild teilen“).
+    add_header Permissions-Policy           "camera=(), microphone=(), geolocation=(), payment=(), usb=(), clipboard-read=(self), clipboard-write=(self), web-share=(self)" always;
+    # Keine Inline-Skripte, kein eval. Emotion (MUI) setzt <style>-Tags → style-src 'unsafe-inline'.
+    # Logos sind data:-URLs, Bildexport (html-to-image) arbeitet mit data:/blob:.
+    add_header ${CSP_HEADER}                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
 
     # Ein types-Block auf Server-Ebene würde alle MIME-Typen ersetzen – daher nur hier lokal.
     location = /manifest.webmanifest {
@@ -31,7 +49,6 @@ server {
     }
 
     location = /healthz {
-        access_log off;
         default_type text/plain;
         return 200 "ok\n";
     }
