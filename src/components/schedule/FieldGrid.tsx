@@ -24,14 +24,17 @@ import { ClubMarker, ClubMarkerToggle, markerLogo, useClubMarkerMode } from '../
 import { outlineSx } from '../clubColorSx';
 import { SectionTitle } from '../common';
 import {
+  blockMetrics,
   blockMinWidth,
   BLOCK_FONT_PX,
-  BLOCK_LINE_PX,
+  BLOCK_INSET_PX,
   BLOCK_LINES,
   clampZoom,
   estimateTextWidth,
-  HORIZONTAL_LANE_PX,
+  horizontalLanePx,
   laneMinWidth,
+  LOGO_BORDER,
+  LOGO_GAP,
   minPxPerMinute,
   tickStep as tickStepFor,
   zoomLevels,
@@ -43,7 +46,6 @@ const AXIS_WIDTH = 64; // Breite der Zeitachse im Hochformat
 const AXIS_HEIGHT = 40; // Höhe der Zeitachse im Querformat
 const HEADER_HEIGHT = 44; // Höhe der Feld-Köpfe im Hochformat
 const LANE_HEADER_WIDTH = 120; // Breite der Feld-Köpfe im Querformat
-const LOGO_BORDER = 4; // Rahmenstärke im Logo-Modus
 const FALLBACK_COLOR = '#616161';
 const PREF_KEY = 'kft:grid';
 
@@ -57,21 +59,32 @@ function loadPrefs(): { orientation: Orientation; zoom: number } {
 }
 
 let measureCtx: CanvasRenderingContext2D | null | undefined;
+let measureFontPx = 0;
+
+/**
+ * Tatsächliche Schriftgröße der Spielblöcke (`0.75rem`) in px. Folgt der
+ * Grundschrift des Browsers; ohne lesbaren Wert gilt {@link BLOCK_FONT_PX}.
+ */
+function blockFontPx(): number {
+  const root = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+  return Number.isFinite(root) && root > 0 ? (root * BLOCK_FONT_PX) / 16 : BLOCK_FONT_PX;
+}
 
 /** Misst Text in der Blockschrift; ohne Canvas (Tests) wird geschätzt. */
-function measureBlockText(text: string): number {
+function measureBlockText(text: string, fontPx: number): number {
   if (measureCtx === undefined) {
     try {
       measureCtx = document.createElement('canvas').getContext('2d');
     } catch {
       measureCtx = null;
     }
-    if (measureCtx) {
-      const family = getComputedStyle(document.body).fontFamily || 'Roboto, sans-serif';
-      measureCtx.font = `${BLOCK_FONT_PX}px ${family}`;
-    }
   }
-  return measureCtx ? measureCtx.measureText(text).width : estimateTextWidth(text);
+  if (measureCtx && measureFontPx !== fontPx) {
+    const family = getComputedStyle(document.body).fontFamily || 'Roboto, sans-serif';
+    measureCtx.font = `${fontPx}px ${family}`;
+    measureFontPx = fontPx;
+  }
+  return measureCtx ? measureCtx.measureText(text).width : estimateTextWidth(text, fontPx);
 }
 
 /** Aktuelle Uhrzeit, minütlich aktualisiert. */
@@ -109,7 +122,13 @@ function BlockLine(props: { children: ReactNode; color?: string; bold?: boolean;
  * Farbmodus: Hintergrund oben/unten in den Vereinsfarben geteilt.
  * Logomodus: neutraler Hintergrund, nur der Rahmen oben/unten geteilt, Logos vor den Namen.
  */
-function MatchBlock(props: { m: MatchView; style: CSSProperties; dimmed: boolean; marker: ClubMarkerMode }) {
+function MatchBlock(props: {
+  m: MatchView;
+  style: CSSProperties;
+  dimmed: boolean;
+  marker: ClubMarkerMode;
+  lineHeightPx: number;
+}) {
   const { m } = props;
   const conflict = m.derby || m.meeting > 1;
   const label = t('grid.matchLabel', { time: timeOf(m.start), field: m.fieldName, home: m.homeName, away: m.awayName });
@@ -153,10 +172,11 @@ function MatchBlock(props: { m: MatchView; style: CSSProperties; dimmed: boolean
           display: 'grid',
           gridTemplateRows: `repeat(${BLOCK_LINES}, minmax(0, 1fr))`,
           px: 1,
-          py: logoMode ? `${LOGO_BORDER}px` : 0,
+          // Logo-Modus: Rahmen plus Luft, damit Logos den Rahmen nicht berühren.
+          py: logoMode ? `${LOGO_BORDER + LOGO_GAP}px` : 0,
           overflow: 'hidden',
           fontSize: `${BLOCK_FONT_PX / 16}rem`,
-          lineHeight: `${BLOCK_LINE_PX}px`,
+          lineHeight: `${props.lineHeightPx}px`,
           opacity: props.dimmed ? 0.3 : 1,
           outline: conflict ? '3px solid' : 'none',
           outlineColor: m.derby ? 'warning.main' : 'error.main',
@@ -215,15 +235,22 @@ export function FieldGrid(props: { highlightTeamId: string }) {
     }
   }, [prefs]);
 
-  // Grundlage für den Mindestzoom: Breite des längsten Teamnamens und das kürzeste
-  // tatsächlich geplante Spiel. Nicht die eingestellte Spieldauer – ein veralteter Plan
-  // kann noch kürzere Spiele enthalten. Gemerkt, weil `useNow` minütlich neu rendert.
+  // Grundlage für den Mindestzoom: Blockmaße für die tatsächliche Schriftgröße, Breite
+  // des längsten Teamnamens und das kürzeste tatsächlich geplante Spiel. Nicht die
+  // eingestellte Spieldauer – ein veralteter Plan kann noch kürzere Spiele enthalten.
+  // Gemerkt, weil `useNow` minütlich neu rendert; eine geänderte Grundschrift greift
+  // beim nächsten Neuberechnen (z. B. neu laden).
   const sizing = useMemo(() => {
+    const metrics = blockMetrics(blockFontPx());
     const names = [...new Set(matches.flatMap((m) => [m.homeName, m.awayName]))];
-    const blockWidth = blockMinWidth(names, { withMarker: marker === 'logo', measure: measureBlockText });
+    const blockWidth = blockMinWidth(names, {
+      withMarker: marker === 'logo',
+      markerPx: metrics.markerPx,
+      measure: (text) => measureBlockText(text, metrics.fontPx),
+    });
     const durations = matches.map((m) => diffMinutes(m.start, m.end)).filter((d) => d > 0);
     const shortestGame = durations.length > 0 ? Math.min(...durations) : 1;
-    return { blockWidth, shortestGame };
+    return { metrics, blockWidth, shortestGame };
   }, [matches, marker]);
 
   if (!schedule || matches.length === 0) return null;
@@ -231,8 +258,15 @@ export function FieldGrid(props: { highlightTeamId: string }) {
   const { orientation } = prefs;
   const vertical = orientation === 'vertical';
   // Nur so weit verkleinern, dass jeder Block alle vier Zeilen und den längsten Teamnamen ganz zeigt.
-  const { blockWidth, shortestGame } = sizing;
-  const levels = zoomLevels(minPxPerMinute({ orientation, gameDurationMin: shortestGame, blockWidthPx: blockWidth }));
+  const { metrics, blockWidth, shortestGame } = sizing;
+  const levels = zoomLevels(
+    minPxPerMinute({
+      orientation,
+      gameDurationMin: shortestGame,
+      blockHeightPx: metrics.blockHeightPx,
+      blockWidthPx: blockWidth,
+    }),
+  );
   const laneWidth = laneMinWidth(blockWidth);
   const zoom = clampZoom(prefs.zoom, levels);
   const ppm = levels[zoom]!;
@@ -357,7 +391,7 @@ export function FieldGrid(props: { highlightTeamId: string }) {
                   }
                 : {
                     gridTemplateColumns: `${LANE_HEADER_WIDTH}px ${length}px`,
-                    gridTemplateRows: `${AXIS_HEIGHT}px repeat(${lanes.length}, ${HORIZONTAL_LANE_PX}px)`,
+                    gridTemplateRows: `${AXIS_HEIGHT}px repeat(${lanes.length}, ${horizontalLanePx(metrics.blockHeightPx)}px)`,
                     width: 'max-content',
                     minWidth: '100%',
                   }),
@@ -453,13 +487,22 @@ export function FieldGrid(props: { highlightTeamId: string }) {
                     const offset = diffMinutes(start, m.start) * ppm;
                     const size = diffMinutes(m.start, m.end) * ppm;
                     const style: CSSProperties = vertical
-                      ? { top: offset, height: size, left: 4, right: 4 }
-                      : { left: offset, width: size, top: 4, bottom: 4 };
+                      ? { top: offset, height: size, left: BLOCK_INSET_PX, right: BLOCK_INSET_PX }
+                      : { left: offset, width: size, top: BLOCK_INSET_PX, bottom: BLOCK_INSET_PX };
                     const dimmed =
                       !!props.highlightTeamId &&
                       m.homeTeamId !== props.highlightTeamId &&
                       m.awayTeamId !== props.highlightTeamId;
-                    return <MatchBlock key={m.id} m={m} style={style} dimmed={dimmed} marker={marker} />;
+                    return (
+                      <MatchBlock
+                        key={m.id}
+                        m={m}
+                        style={style}
+                        dimmed={dimmed}
+                        marker={marker}
+                        lineHeightPx={metrics.lineHeightPx}
+                      />
+                    );
                   })}
               </Box>
             ))}

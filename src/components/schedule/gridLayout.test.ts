@@ -7,7 +7,13 @@ import {
   BLOCK_LINES,
   BLOCK_MIN_WIDTH_PX,
   BLOCK_PADDING_PX,
+  BLOCK_FONT_PX,
+  BLOCK_INSET_PX,
+  blockMetrics,
   clampZoom,
+  horizontalLanePx,
+  LOGO_BORDER,
+  LOGO_GAP,
   minPxPerMinute,
   TICK_MIN_SPACING,
   tickStep,
@@ -33,10 +39,11 @@ describe('minPxPerMinute', () => {
     if (ppm > 1) expect(d * (ppm - 1)).toBeLessThan(BLOCK_MIN_WIDTH_PX);
   });
 
-  it('berücksichtigt eine größere Zeilenhöhe', () => {
+  it('berücksichtigt eine größere Blockhöhe', () => {
     const normal = minPxPerMinute({ orientation: 'vertical', gameDurationMin: 10 });
-    const large = minPxPerMinute({ orientation: 'vertical', gameDurationMin: 10, lineHeightPx: 24 });
+    const large = minPxPerMinute({ orientation: 'vertical', gameDurationMin: 10, blockHeightPx: 108 });
     expect(large).toBeGreaterThan(normal);
+    expect(10 * large).toBeGreaterThanOrEqual(108);
   });
 
   it('liefert mindestens 1 px/Minute, auch bei ungültiger Dauer', () => {
@@ -108,7 +115,54 @@ describe('blockMinWidth', () => {
     const width = 230;
     const ppm = minPxPerMinute({ orientation: 'horizontal', gameDurationMin: 10, blockWidthPx: width });
     expect(10 * ppm).toBeGreaterThanOrEqual(width);
-    expect(laneMinWidth(width)).toBe(width + 8);
+    // Rand je Seite plus 1 px Trennlinie der Bahn.
+    expect(laneMinWidth(width)).toBe(width + 2 * BLOCK_INSET_PX + 1);
     expect(laneMinWidth(10)).toBe(LANE_MIN_WIDTH_PX);
+  });
+});
+
+describe('blockMetrics', () => {
+  it('liefert bei Standardschrift die bisherigen Maße', () => {
+    expect(blockMetrics()).toEqual({ fontPx: 12, lineHeightPx: BLOCK_LINE_PX, blockHeightPx: 84, markerPx: BLOCK_MARKER_PX });
+    expect(blockMetrics(BLOCK_FONT_PX).blockHeightPx).toBe(BLOCK_LINES * BLOCK_LINE_PX + BLOCK_PADDING_PX);
+    expect(minPxPerMinute({ orientation: 'vertical', gameDurationMin: 10 })).toBe(9);
+  });
+
+  // Issue #5: Bei 20 px Grundschrift ist die Blockschrift 15 px und das Logo 22,5 px –
+  // mit festen 18-px-Zeilen ragte es in den Rahmen.
+  it.each([12, 13.5, 15, 18, 24])('lässt bei %f px Schrift Logos innerhalb von Rahmen und Luft', (fontPx) => {
+    const { lineHeightPx, blockHeightPx, markerPx } = blockMetrics(fontPx);
+    const logoPx = 1.5 * fontPx;
+    expect(lineHeightPx).toBeGreaterThanOrEqual(logoPx);
+    // Logo-Modus: Rahmen + Luft oben und unten, der Rest verteilt sich auf vier Zeilen.
+    expect((blockHeightPx - 2 * (LOGO_BORDER + LOGO_GAP)) / BLOCK_LINES).toBeGreaterThanOrEqual(logoPx);
+    expect(markerPx).toBeGreaterThanOrEqual(logoPx);
+    // Bei der kleinsten Zoomstufe bekommt der Block mindestens diese Höhe.
+    for (const d of durations) {
+      expect(d * minPxPerMinute({ orientation: 'vertical', gameDurationMin: d, blockHeightPx })).toBeGreaterThanOrEqual(
+        blockHeightPx,
+      );
+    }
+  });
+
+  it('lässt Luft zwischen Logo-Rahmen und Inhalt', () => {
+    expect(LOGO_GAP).toBeGreaterThan(0);
+    expect(2 * (LOGO_BORDER + LOGO_GAP)).toBe(BLOCK_PADDING_PX);
+  });
+
+  it('fällt bei ungültiger Schriftgröße auf die Standardmaße zurück', () => {
+    expect(blockMetrics(Number.NaN)).toEqual(blockMetrics());
+    expect(blockMetrics(0)).toEqual(blockMetrics());
+  });
+});
+
+describe('horizontalLanePx', () => {
+  it.each([84, 104, 120])('gibt einem %i px hohen Block trotz Rand und Trennlinie die volle Höhe', (h) => {
+    // Bahnhöhe − Rand oben/unten − 1 px Trennlinie = Blockhöhe
+    expect(horizontalLanePx(h) - 2 * BLOCK_INSET_PX - 1).toBe(h);
+  });
+
+  it('nutzt ohne Angabe die Standard-Blockhöhe', () => {
+    expect(horizontalLanePx()).toBe(horizontalLanePx(blockMetrics().blockHeightPx));
   });
 });

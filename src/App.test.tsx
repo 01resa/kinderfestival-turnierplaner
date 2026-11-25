@@ -232,6 +232,43 @@ describe('App (Integration)', () => {
     expect(document.querySelectorAll('.match-block .club-logo').length).toBe(blocks.length);
   });
 
+  // Issue #5: Schrift und Logo (1,5 em) wachsen mit der Grundschrift, die Blöcke
+  // waren aber fest für 12 px Schrift bemessen – Logos ragten in den Rahmen.
+  it('bemisst die Spielblöcke im Logo-Modus nach der tatsächlichen Schriftgröße', async () => {
+    document.documentElement.style.fontSize = '20px'; // Blockschrift 15 px, Logo 22,5 px
+    try {
+      const user = userEvent.setup();
+      renderApp();
+      await addClub(user, 'FC Musterhausen');
+      await addClub(user, 'SV Beispielstadt');
+      await user.click(screen.getByRole('button', { name: 'Logo für FC Musterhausen' }));
+      const dialog = await screen.findByRole('dialog', { name: /Vereinslogo/ });
+      const file = new File(['x'], 'logo.png', { type: 'image/png' });
+      fireEvent.paste(within(dialog).getByRole('group', { name: 'Bild hier einfügen (Strg+V)' }), {
+        clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => file }], files: [file] },
+      });
+      await screen.findByText('Logo für FC Musterhausen übernommen.');
+      await user.click(within(dialog).getByRole('button', { name: 'Fertig' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await user.click(screen.getByRole('button', { name: 'Spielplan berechnen' }));
+      await screen.findByText(/Spielplan berechnet/);
+      await user.click(screen.getAllByRole('button', { name: 'Logo' })[0]!);
+
+      const logoPx = 1.5 * 15;
+      const blocks = [...document.querySelectorAll<HTMLElement>('.match-block')];
+      expect(blocks.length).toBeGreaterThan(0);
+      for (const block of blocks) {
+        // Hochformat (Standard): Höhe aus Spieldauer × Zoom. Abzüglich Rahmen und Luft
+        // (oben + unten je 6 px) muss jede der vier Zeilen ein ganzes Logo fassen.
+        const style = getComputedStyle(block);
+        expect((Number.parseFloat(style.height) - 12) / 4).toBeGreaterThanOrEqual(logoPx);
+        expect(Number.parseFloat(style.lineHeight)).toBeGreaterThanOrEqual(logoPx);
+      }
+    } finally {
+      document.documentElement.style.fontSize = '';
+    }
+  });
+
   it('zeigt Heimteam links, „gegen“ mittig und Gastteam rechts', async () => {
     const user = userEvent.setup();
     renderApp();
