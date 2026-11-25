@@ -214,11 +214,13 @@ describe('App (Integration)', () => {
     const table = screen.getByRole('table');
     expect(table.querySelectorAll('.club-logo')).toHaveLength(0);
 
-    await user.click(screen.getAllByRole('button', { name: 'Logo' })[0]!);
+    // Genau ein Umschalter, und zwar im Kopf der Spieltabelle – nicht in der Feldübersicht.
+    const toggle = screen.getByRole('group', { name: 'Vereinskennzeichnung' });
+    expect(toggle.closest('section')).toHaveAttribute('aria-labelledby', 'schedule-heading');
+    const logoButton = screen.getByRole('button', { name: 'Logo' });
+    await user.click(logoButton);
     expect(useStore.getState().tournament.display).toEqual({ clubMarker: 'logo' });
-    for (const button of screen.getAllByRole('button', { name: 'Logo' })) {
-      expect(button).toHaveAttribute('aria-pressed', 'true');
-    }
+    expect(logoButton).toHaveAttribute('aria-pressed', 'true');
     // Tabelle: Logo bei FC Musterhausen, Farbpunkt als Rückfall bei SV Beispielstadt.
     for (const cell of [...within(table).getAllByTestId('match-home'), ...within(table).getAllByTestId('match-away')]) {
       const hasLogo = cell.textContent === 'FC Musterhausen';
@@ -241,7 +243,7 @@ describe('App (Integration)', () => {
     await screen.findByText(/Spielplan berechnet/);
 
     // Ohne Logos lässt sich der Logo-Modus nicht wählen.
-    for (const button of screen.getAllByRole('button', { name: 'Logo' })) expect(button).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Logo' })).toBeDisabled();
 
     const home = within(screen.getByRole('table')).getAllByTestId('match-home')[0]!;
     const pairing = home.parentElement!;
