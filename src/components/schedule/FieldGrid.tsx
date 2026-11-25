@@ -20,7 +20,7 @@ import { contrastText } from '../../domain/color';
 import type { ClubMarker as ClubMarkerMode } from '../../domain/model';
 import { addMinutes, diffMinutes, nowLocal, timeOf } from '../../domain/time';
 import { t } from '../../i18n';
-import { ClubMarker, ClubMarkerToggle, markerLogo, useClubMarkerMode } from '../ClubMarker';
+import { ClubMarker, markerLogo, useClubMarkerMode } from '../ClubMarker';
 import { outlineSx } from '../clubColorSx';
 import { SectionTitle } from '../common';
 import {
@@ -264,7 +264,6 @@ export function FieldGrid(props: { highlightTeamId: string }) {
           icon={<ViewWeekIcon />}
           actions={
             <Stack direction="row" useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 0.5 }} className="no-print">
-              <ClubMarkerToggle />
               <Tooltip title={t('grid.zoomOut')}>
                 <span>
                   <IconButton aria-label={t('grid.zoomOut')} disabled={zoom <= 0} onClick={() => setZoom(zoom - 1)}>
