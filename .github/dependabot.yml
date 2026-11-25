@@ -1,0 +1,31 @@
+# Automatische Update-PRs für Basis-Images, npm-Abhängigkeiten und GitHub Actions.
+version: 2
+updates:
+  # Basis-Images im Dockerfile (Version und Digest beider FROM-Zeilen)
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      mui:
+        patterns: ["@mui/*", "@emotion/*"]
+      react:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
+      vite:
+        patterns: ["vite", "vitest", "vite-plugin-pwa", "@vite-pwa/*", "@vitejs/*", "workbox-*"]
+      testing-library:
+        patterns: ["@testing-library/*"]
+
+  # Es gibt noch keine Workflows unter .github/workflows – der Eintrag greift mit dem ersten.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
