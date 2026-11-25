@@ -1,5 +1,10 @@
 # Start:  docker compose up -d --build
 # Aufruf: http://localhost:${APP_PORT:-8080}
+#
+# Varianten (Details: README, Abschnitt „Betrieb hinter Caddy“):
+# - lokal / Caddy auf dem Host: diese Datei, APP_BIND=127.0.0.1 (Standard)
+# - Caddy in Docker:            zusätzlich compose.caddy-docker.yaml (kein Port auf dem Host)
+# - Caddy über VPN-Gateway:     APP_BIND=<10.x-IP des Servers> + docker/docker-user-firewall.sh
 name: kinderfestival-turnierplaner
 
 services:
@@ -10,16 +15,37 @@ services:
     image: kinderfestival-turnierplaner:latest
     container_name: kinderfestival-turnierplaner
     ports:
-      # APP_PORT: Port auf dem Host (Standard 8080)
-      - "${APP_PORT:-8080}:8080"
+      # Nur an APP_BIND (Standard 127.0.0.1) – nie an alle Schnittstellen. Docker umgeht
+      # für veröffentlichte Ports die Host-Firewall, ein 0.0.0.0-Binding wäre an Caddy
+      # vorbei per HTTP erreichbar.
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8080"
     environment:
       # Port, auf dem nginx im Container lauscht – nur ändern, wenn auch das Mapping angepasst wird
       NGINX_PORT: "8080"
+      # Content-Security-Policy oder Content-Security-Policy-Report-Only (zum Testen)
+      CSP_HEADER: "${CSP_HEADER:-Content-Security-Policy}"
     restart: unless-stopped
+
+    # Härtung: kein root (Image), keine Capabilities, schreibgeschütztes Dateisystem.
     read_only: true
-    tmpfs:
-      - /var/cache/nginx
-      - /var/run
-      - /etc/nginx/conf.d
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
+    tmpfs:
+      # PID-Datei und Temp-Verzeichnisse von nginx (tmpfs mit Modus 1777, daher auch für UID 101 beschreibbar)
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+      # Ziel von envsubst für das Konfigurations-Template
+      - /etc/nginx/conf.d:rw,noexec,nosuid,nodev,size=1m
+
+    # Ressourcen: Ein statischer nginx braucht nur wenige MB.
+    mem_limit: 64m
+    cpus: 0.5
+    pids_limit: 64
+
+    # Docker-Logs nach Größe rotieren (nginx schreibt ohnehin kaum etwas).
+    logging:
+      driver: local
+      options:
+        max-size: "1m"
+        max-file: "3"
