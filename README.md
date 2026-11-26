@@ -211,6 +211,11 @@ selbst, Zertifikate und DNS beim Anbieter sind nicht Teil dieses Projekts.
 **DNS:** A- (und ggf. AAAA-)Eintrag der Subdomain auf die öffentliche IP des **Caddy-Hosts**,
 nicht auf den App-Server.
 
+**Voraussetzungen:** Docker Engine ≥ 28 und Docker Compose ≥ 2.24 (für `!reset` in Variante A).
+Ältere Docker-Versionen schützen an `127.0.0.1` gebundene Ports nicht gegen Rechner im selben
+Netzsegment, die Pakete gezielt an den Host routen. Die App wäre dann an Caddy vorbei erreichbar.
+Prüfen mit `docker version --format '{{.Server.Version}}'`.
+
 **Caddy:** Vorlage in [`docker/Caddyfile.example`](docker/Caddyfile.example): `reverse_proxy`
 je Variante, `Strict-Transport-Security: max-age=31536000` (bewusst ohne `includeSubDomains`)
 und Zugriffslog mit 7 Tagen Aufbewahrung (`roll_keep_for 168h`).
