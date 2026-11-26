@@ -24,10 +24,18 @@ set -eu
 
 ENV_FILE="${ENV_FILE:-$(dirname "$0")/../.env}"
 
-# Einzelnen Wert aus .env lesen, ohne die Datei auszuführen.
+# Einzelnen Wert aus .env lesen, ohne die Datei auszuführen. Wie bei Docker Compose
+# gilt bei Werten ohne Anführungszeichen ein " #" als Beginn eines Kommentars;
+# Werte in "…" oder '…' werden ohne die Anführungszeichen übernommen.
 env_value() {
   [ -f "$ENV_FILE" ] || return 0
-  sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$ENV_FILE" | tail -n 1 | sed 's/^["'\'']//; s/["'\'']$//; s/[[:space:]]*$//'
+  v="$(sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$ENV_FILE" | tail -n 1)"
+  case "$v" in
+    \"*) v="${v#\"}"; v="${v%%\"*}" ;;
+    \'*) v="${v#\'}"; v="${v%%\'*}" ;;
+    *) v="$(printf '%s\n' "$v" | sed 's/[[:space:]]#.*$//; s/[[:space:]]*$//')" ;;
+  esac
+  printf '%s\n' "$v"
 }
 
 APP_BIND="${APP_BIND:-$(env_value APP_BIND)}"
