@@ -5,6 +5,9 @@
 # iptables-Regeln, DNAT vor INPUT). Eigene Regeln gehören deshalb in die Kette
 # DOCKER-USER. Weil dort schon auf die Container-Adresse umgeschrieben ist, wird
 # über conntrack auf die ursprüngliche Ziel-Adresse und den ursprünglichen Port geprüft.
+# Auch die Quelle wird über conntrack geprüft (--ctorigsrc statt -s): Die Bedingungen
+# gelten für Pakete beider Richtungen, und die Antworten des Containers haben die
+# Container-IP als Quelle – mit -s würden sie verworfen und auch Caddy käme nicht durch.
 #
 #   sudo docker/docker-user-firewall.sh            Regel setzen (idempotent)
 #   sudo docker/docker-user-firewall.sh --check    nur prüfen, Exit-Code 0 = aktiv
@@ -54,8 +57,9 @@ command -v iptables >/dev/null 2>&1 || die "iptables nicht gefunden."
 iptables -n -L DOCKER-USER >/dev/null 2>&1 ||
   die "Kette DOCKER-USER fehlt – läuft Docker? (Skript als root ausführen)"
 
-# Alles auf APP_BIND:APP_PORT verwerfen, was nicht von PROXY_SOURCE_IP kommt.
-RULE="-p tcp -m conntrack --ctorigdst $APP_BIND --ctorigdstport $APP_PORT ! -s $PROXY_SOURCE_IP -m comment --comment kinderfestival-turnierplaner -j DROP"
+# Alle Verbindungen auf APP_BIND:APP_PORT verwerfen, die nicht von PROXY_SOURCE_IP
+# aufgebaut wurden (in beide Richtungen, Antworten an Caddy bleiben erlaubt).
+RULE="-p tcp -m conntrack --ctorigdst $APP_BIND --ctorigdstport $APP_PORT ! --ctorigsrc $PROXY_SOURCE_IP -m comment --comment kinderfestival-turnierplaner -j DROP"
 
 # shellcheck disable=SC2086 # RULE soll in einzelne Argumente zerfallen
 case "${1:-}" in

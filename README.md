@@ -266,7 +266,8 @@ an einem Gateway. Die App läuft dort auf einem Server mit 10.x-IP.
    sudo docker/docker-user-firewall.sh --check   # prüfen
    ```
 
-   Die Regel verwirft alles auf `APP_BIND:APP_PORT`, was nicht von `PROXY_SOURCE_IP` kommt.
+   Die Regel verwirft alle Verbindungen auf `APP_BIND:APP_PORT`, die nicht von `PROXY_SOURCE_IP`
+   aufgebaut wurden; Antworten an Caddy bleiben erlaubt.
    Sie überlebt keinen Neustart; dauerhaft z. B. per systemd-Unit:
 
    ```ini
