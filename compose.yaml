@@ -33,10 +33,13 @@ services:
     security_opt:
       - no-new-privileges:true
     tmpfs:
-      # PID-Datei und Temp-Verzeichnisse von nginx (tmpfs mit Modus 1777, daher auch für UID 101 beschreibbar)
-      - /tmp:rw,noexec,nosuid,nodev,size=16m
+      # Docker legt tmpfs-Mounts als root an. Ohne uid/gid/mode kann nginx (UID 101) dort
+      # nicht schreiben: envsubst bricht dann mit „/etc/nginx/conf.d is not writable“ ab,
+      # nginx startet ohne server-Block, lauscht auf keinem Port und wird unhealthy.
+      # PID-Datei und Temp-Verzeichnisse von nginx
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
       # Ziel von envsubst für das Konfigurations-Template
-      - /etc/nginx/conf.d:rw,noexec,nosuid,nodev,size=1m
+      - /etc/nginx/conf.d:rw,noexec,nosuid,nodev,size=1m,uid=101,gid=101,mode=0755
 
     # Ressourcen: Ein statischer nginx braucht nur wenige MB.
     mem_limit: 64m
