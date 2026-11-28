@@ -293,6 +293,19 @@ an einem Gateway. Die App läuft dort auf einem Server mit 10.x-IP.
 
    `sudo systemctl enable --now kinderfestival-firewall` (Pfad anpassen).
 
+   **Ohne systemd (z. B. Unraid):** Das Skript beim Start ausführen, sobald Docker läuft –
+   unter Unraid etwa mit dem Plugin „User Scripts“ und dem Zeitplan „At Startup of Array“:
+
+   ```bash
+   #!/bin/bash
+   # wartet bis zu 5 Minuten, bis Docker die Kette DOCKER-USER angelegt hat
+   for i in $(seq 1 60); do iptables -n -L DOCKER-USER >/dev/null 2>&1 && break; sleep 5; done
+   /mnt/user/appdata/kinderfestival-turnierplaner/docker/docker-user-firewall.sh
+   ```
+
+   Pfad anpassen. Nach einem Neustart des Docker-Dienstes oder des Servers mit `--check`
+   prüfen, ob die Regel aktiv ist.
+
 5. Caddy: `reverse_proxy 10.0.0.5:8080`.
 
 > **Restrisiko:** Zwischen Gateway und App-Server läuft HTTP unverschlüsselt im privaten Netz.
