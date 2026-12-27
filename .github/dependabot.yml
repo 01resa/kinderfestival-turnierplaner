@@ -7,6 +7,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # Beim stabilen Zweig 1.30.x bleiben (ungerade Versionen wie 1.31 sind mainline).
+      # Beim Wechsel auf den nächsten stabilen Zweig die Grenze anheben.
+      - dependency-name: nginxinc/nginx-unprivileged
+        versions: [">= 1.31"]
 
   - package-ecosystem: npm
     directory: /
