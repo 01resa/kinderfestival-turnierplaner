@@ -23,7 +23,7 @@ updates:
       testing-library:
         patterns: ["@testing-library/*"]
 
-  # Es gibt noch keine Workflows unter .github/workflows – der Eintrag greift mit dem ersten.
+  # Actions in .github/workflows (auf Commit-SHA festgelegt)
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -1,0 +1,68 @@
+# Prüft jeden PR und jeden Stand von main: Tests, Typecheck, Produktions-Build und Docker-Image.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Ein neuer Push auf denselben PR bricht den überholten Lauf ab; Läufe auf main laufen durch.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Actions sind auf den Commit festgelegt; Dependabot schlägt Updates als PR vor.
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+
+  build:
+    name: Typecheck und Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      # Enthält den Typecheck (tsc -b)
+      - run: npm run build
+
+  # Deckt Updates der Basis-Images ab; das Dockerfile führt Tests und Build mit dessen Node-Version aus.
+  docker:
+    name: Docker-Image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -t turnierplaner:ci .
+      - name: Container starten und abfragen
+        run: |
+          docker run -d --name turnierplaner-ci -p 127.0.0.1:8080:8080 turnierplaner:ci
+          if ! curl -fsS --retry 15 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz; then
+            docker logs turnierplaner-ci
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:8080/ | grep -q '<div id="root"'
