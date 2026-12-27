@@ -177,7 +177,7 @@ docker compose logs -f     # Logs
 docker compose down        # stoppen
 ```
 
-Der Build ist mehrstufig: `node:22-alpine` installiert, **führt die Tests aus** und baut;
+Der Build ist mehrstufig: `node:26-alpine` installiert, **führt die Tests aus** und baut;
 `nginxinc/nginx-unprivileged` (nginx stable, ohne root) liefert nur das statische `dist/` aus
 (SPA-Fallback, Langzeit-Cache für gehashte Assets, kein Cache für `index.html`/Service Worker,
 `/healthz` für Healthchecks). Beide Basis-Images sind auf Version und Digest festgelegt;
